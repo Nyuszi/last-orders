@@ -17,3 +17,8 @@ art/MISSING_PORTRAITS.md
 
 # Raw portrait uploads and backups of replaced art (local only)
 art/new/
+
+# Old calendar builds kept as backups (local only)
+calendar/parts-gen3/
+calendar/parts-gen4/
+calendar/parts-v2/
