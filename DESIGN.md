@@ -9,6 +9,24 @@ counter into a new obstacle course for the next pour, so the night is one planne
 
 ---
 
+## Changes in v9 (UI overhaul from the review, Dec 2026)
+- **Bar only:** no title line, orders panel or bottom strip; one menu sheet (nights, how to play, start over, sound). The game fills the window; floor boards continue around the bar.
+- **Explained once, without words:** the demo hand pours once on a first visit; one-time cards (hat, Pete's arm, timber rail, puddle); the next customer calls their drink in a bubble; rings carry no numbers.
+- **Glasses and tips by the tap** (portrait: glasses stand free in the bar's bottom-right corner; desktop: back-bar shelf). A mouse plays like touch, aiming 1.5x faster.
+- **Spin removed** from controls, solver and generator (needed for 1 order in 396 nights). Practice night 2 lost its peanut bowl: without spin, no bowl spot kept both a straight route to every order and the peanut combo. All practice lessons were re-solved without spin.
+- **Loud wins, quiet misses:** coins fly to the tips; perfect/trick/bonus/combo get a gold cut-in with a stamp, freeze, flash and shake; the last serve gets "last call"; near misses say "SO CLOSE!"; the night ends on a group photo.
+- **Score card:** score = tips + 50¢ for serving everyone (`src/score.ts`); score first, place and percentile, try count only on a win, badges as icons.
+- **Leaderboard:** the server replays pours, keeps the best try of the day and answers with the board (`src/server/board.ts`).
+- **A bonus target every night** (generator v4). Generator v5: the sheriff's hat and the peanut bowl never sit in a straight pour's path, and stored solutions never touch the hat.
+- **Playtest round, Dec 2:**
+  - **Any drink like the one ordered counts.** A drink of a customer's kind knocked into their circle serves them (a trick shot, +25¢), including one that was standing on the bar. A standing drink counts only once it has moved, so nothing is served before the first pour. Each customer drinks their own favourite, so this is always their own drink.
+  - **Doubles.** A second drink of theirs in a served customer's circle pays +25¢ ("DOUBLE!", the "Double" badge, 🥃 in the share text). Knock the second one out and only the double goes; knock the first one out and the second takes its place.
+  - **The result card never scrolls.** With a board on a wide screen the board stands beside the score; a short screen first shrinks the score and buttons, then drops the board rows farthest from you. The board is titled "SCOREBOARD · DEC 2".
+  - **Sharper icons:** smooth shapes on a 24-unit grid instead of tiny pixel grids stretched to odd sizes.
+  - **Share your game.** Every try of tonight's night gets "Copy link to your game!" on the result card (also after a replay of it): one tap copies the link, then "Post it in the comments" can post it in the night's thread. The server replays the whole try for its score and its best shot (combo, trick shot, double or perfect pour) and stores the pours under an 8-letter id. The link goes to the same post with Reddit's `devvitshare` data (no new posts) and asks for the expanded view; the start screen then goes straight on to the game. Opening it replays the whole night (Skip jumps to the end), then the card shows their score and offers "Play the night", "Try their trick shot" (the same bar as just before their best shot, one pour; the same moment for the same customer counts, checked again on the server; each player counts once as tried and once as made) and "Watch again". Tries at a shared shot never count for the scoreboard or your tries (`src/moments.ts`, `src/server/shots.ts`).
+  - **A saloon sign over the glasses** (desktop): "LAST ORDERS · SALOON" on a hanging plank, from a generated image (art/sign-source.webp). Its baked-in checkerboard was keyed out, the plank got a clean ink outline, and the chains and brass hook were redrawn as pixel art (src/assets/sprites/bar-sign.webp, 2x).
+  - **Tips on an ink price tag** on the tap's brass head (amber on brass was yellow on yellow).
+
 ## Changes in v8 (playtest suggestions)
 - **A perfect serve earns a glass.** Stop a drink dead centre and a spare glass joins the row
   (green glow, "+1 GLASS"). Earned glasses count like any other pour.

@@ -22,6 +22,8 @@ export const KINETIC_POUR = 0.0659;
 const RAIL_T = 14;
 /** Extra tip when one pour earns the bonus and serves a drink. */
 export const COMBO_TIP = 30;
+/** Extra tip when a served customer gets a second drink of theirs in their circle (a double). */
+export const DOUBLE_TIP = 25;
 // Drinks behave like pool balls: they bounce off each other and slide, so a missed drink
 // becomes something to bank off or to knock into its circle later. Only a real slam spills.
 const SPILL_IMPACT = 7.5;
@@ -70,11 +72,13 @@ export interface Glass {
   owner: NpcId | null;
   role: 'pour' | 'served' | 'stray' | 'standing';
   order: number; // index into level.orders, or -1
+  /** A served customer's second drink (a double). */
+  second?: boolean;
   body: Matter.Body | null;
   tipped: boolean; tipAngle: number; tipX: number; tipY: number; floor: boolean;
 }
 export interface Prop extends PropDef { body: Matter.Body | null; touched: boolean; wet: boolean }
-export interface Order extends OrderDef { served: boolean; quality: number; tip: number; cancelled: boolean }
+export interface Order extends OrderDef { served: boolean; quality: number; tip: number; cancelled: boolean; double: boolean }
 export interface Shot { tick: number; angle: number; power: number; spin: number }
 export type Status = 'aiming' | 'rolling' | 'won' | 'failed' | 'out';
 
@@ -93,6 +97,8 @@ export type SimEvent =
   | { t: 'extra'; x: number; y: number }
   /** The same pour earned the bonus and served a drink. */
   | { t: 'combo'; x: number; y: number; tip: number }
+  /** A served customer got a second drink of theirs: a double. */
+  | { t: 'double'; x: number; y: number; tip: number; owner: NpcId }
   | { t: 'slam'; x: number; y: number }
   | { t: 'settled' };
 
@@ -127,7 +133,7 @@ export class Sim {
   spills = 0;
   smashes = 0;
   events: SimEvent[] = [];
-  /** What happened to each pour, for the share card: 'served' | 'perfect' | 'miss' | 'spill' | 'smash'. */
+  /** What happened to each pour, for the share card: 'served' | 'perfect' | 'trick' | 'double' | a bonus | 'miss' | 'spill' | 'smash'. */
   pourResults: string[] = [];
   /** Spare glasses earned by perfect serves, on top of the night's pours. */
   extraPours = 0;
@@ -164,7 +170,7 @@ export class Sim {
       this.add(roundBody(p.x, p.y, p.r, { isStatic: true, restitution: 0.75, friction: 0 }), { kind: 'post' });
     }
 
-    this.orders = level.orders.map((o) => ({ ...o, served: false, quality: 0, tip: 0, cancelled: false }));
+    this.orders = level.orders.map((o) => ({ ...o, served: false, quality: 0, tip: 0, cancelled: false, double: false }));
 
     for (const g of level.glasses) this.standGlass(g.id, g.drink, g.owner, 'standing', -1, g.x, g.y);
 
@@ -575,12 +581,9 @@ export class Sim {
     if (onBar) { this.spill(glass.drink, x, y, dir); this.spills++; } else this.smashes++;
 
     if (glass.role === 'served' && glass.order >= 0) {
-      // Knocking over a drink you already served: the customer wants another one.
+      // Knocking over a drink you already served: the customer wants another one (or loses the double).
       const o = this.orders[glass.order];
-      o.served = false;
-      o.tip = 0;
-      o.quality = 0;
-      if (glass.owner) this.say(glass.owner, NPCS[glass.owner].lines.knocked ?? 'Hey!');
+      this.unserve(glass, NPCS[o.owner].lines.knocked ?? 'Hey!');
     } else if (glass.role === 'standing' && glass.owner) {
       this.say(glass.owner, NPCS[glass.owner].lines.knocked ?? 'Hey!');
     } else if (glass.role === 'pour' && onBar) {
@@ -616,6 +619,44 @@ export class Sim {
         this.walkOut(p.owner);
       }
     }
+  }
+
+  /**
+   * A served drink left its circle (knocked out, or over). A second drink only takes the double
+   * with it. The first one hands its place to the second, if there is one; otherwise the customer
+   * wants another drink.
+   */
+  private unserve(g: Glass, line: string) {
+    const o = this.orders[g.order];
+    g.role = 'stray';
+    if (g.second) { g.second = false; o.double = false; o.tip -= DOUBLE_TIP; return; }
+    const second = this.glasses.find((x) => x.second && x.order === g.order && x.body);
+    if (o.double && second) { second.second = false; o.double = false; o.tip -= DOUBLE_TIP; return; }
+    o.served = false; o.tip = 0; o.quality = 0;
+    this.say(o.owner, line);
+  }
+
+  /**
+   * The drink of this customer's kind resting nearest inside their circle: a pour, an earlier miss,
+   * or a drink that was standing on the bar and got knocked in (playtest, Dec 2: any drink just
+   * like the one they asked for counts). A standing drink counts only once it has been moved, so
+   * nothing is served before the first pour.
+   */
+  private drinkInCircle(o: Order): { g: Glass; d: number } | null {
+    let best: Glass | null = null, bestD = Infinity;
+    for (const g of this.glasses) {
+      if (!g.body || g.drink !== o.drink) continue;
+      if (g.role !== 'stray' && !(g.role === 'standing' && this.knocked(g))) continue;
+      const d = Math.hypot(g.body.position.x - o.x, g.body.position.y - o.y);
+      if (d <= o.r + SERVE_REACH && d < bestD) { best = g; bestD = d; }
+    }
+    return best ? { g: best, d: bestD } : null;
+  }
+
+  /** A standing drink that has been moved from where the night put it. */
+  private knocked(g: Glass): boolean {
+    const home = this.level.glasses.find((d) => d.id === g.id);
+    return !home || !g.body || Math.hypot(g.body.position.x - home.x, g.body.position.y - home.y) > 1;
   }
 
   private offBar(x: number, y: number): boolean {
@@ -671,31 +712,24 @@ export class Sim {
       const o = this.orders[g.order];
       // A customer who walked out is gone: their drink can be knocked about, nobody wants it back.
       if (this.left.has(o.owner)) continue;
-      if (Math.hypot(g.body.position.x - o.x, g.body.position.y - o.y) > o.r + SERVE_REACH + 1) {
-        o.served = false; o.tip = 0; o.quality = 0; g.role = 'stray';
-        this.say(o.owner, 'Hey! I had that!');
-      }
+      if (Math.hypot(g.body.position.x - o.x, g.body.position.y - o.y) > o.r + SERVE_REACH + 1) this.unserve(g, 'Hey! I had that!');
     }
     let trickThisPour = false;
     const servedNow: number[] = [];
-    // Any drink now resting in its own customer's circle is served, including an old miss
-    // that got knocked in (a trick shot).
+    // Any drink of the right kind now resting in a customer's circle serves them, including an old
+    // miss or a drink from the bar that got knocked in (a trick shot).
     for (let i = 0; i < this.orders.length; i++) {
       const o = this.orders[i];
       if (o.served || o.cancelled) continue;
-      let best: Glass | null = null, bestD = Infinity;
-      for (const g of this.glasses) {
-        if (g.order !== i || g.role !== 'stray' || !g.body) continue;
-        const d = Math.hypot(g.body.position.x - o.x, g.body.position.y - o.y);
-        if (d <= o.r + SERVE_REACH && d < bestD) { best = g; bestD = d; }
-      }
-      if (!best) continue;
+      const found = this.drinkInCircle(o);
+      if (!found) continue;
+      const best = found.g, bestD = found.d;
       const trick = best !== pour;
       const quality = bestD < 6 ? 3 : bestD < 12 ? 2 : 1;
       o.served = true;
       o.quality = quality;
       o.tip = [0, 10, 25, 50][quality] + (this.shotBanked ? 15 : 0) + (trick ? 25 : 0);
-      best.role = 'served';
+      best.role = 'served'; best.order = i; best.owner = o.owner;
       if (quality === 3) this.badges.add('Perfect pour');
       if (this.shotBanked) this.badges.add('Bank pour');
       if (trick) { this.badges.add('Trick shot'); trickThisPour = true; }
@@ -708,6 +742,22 @@ export class Sim {
         this.extraPours++;
         this.events.push({ t: 'extra', x: o.x, y: o.y });
       }
+    }
+    // A second drink of theirs in a served customer's circle: a double, for a bonus (playtest, Dec 2).
+    let doubleThisPour = false;
+    for (let i = 0; i < this.orders.length; i++) {
+      const o = this.orders[i];
+      if (!o.served || o.cancelled || o.double || this.left.has(o.owner)) continue;
+      const found = this.drinkInCircle(o);
+      if (!found) continue;
+      const g = found.g;
+      g.role = 'served'; g.order = i; g.owner = o.owner; g.second = true;
+      o.double = true;
+      o.tip += DOUBLE_TIP;
+      this.badges.add('Double');
+      this.say(o.owner, 'Make it a double!');
+      this.events.push({ t: 'double', x: o.x, y: o.y, tip: DOUBLE_TIP, owner: o.owner });
+      doubleThisPour = true;
     }
     // Peanuts first, so a pour that only pushes the bowl into Pete's spot counts as a bonus
     // pour, not a miss.
@@ -730,8 +780,9 @@ export class Sim {
     }
     if (pour) {
       if (pour.tipped) this.pourResults.push(pour.floor ? 'smash' : 'spill');
-      else if (pour.role === 'served') this.pourResults.push(this.orders[pour.order].quality === 3 ? 'perfect' : 'served');
+      else if (pour.role === 'served' && !pour.second) this.pourResults.push(this.orders[pour.order].quality === 3 ? 'perfect' : 'served');
       else if (trickThisPour) this.pourResults.push('trick');
+      else if (doubleThisPour) this.pourResults.push('double');
       else if (this.bonusThisPour) this.pourResults.push(this.bonusThisPour);
       else {
         this.pourResults.push('miss');

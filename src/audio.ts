@@ -230,8 +230,9 @@ function unlock() {
   unlocked = true;
   syncMusic();
 }
-addEventListener('pointerdown', unlock, { capture: true });
-addEventListener('keydown', unlock, { capture: true });
+// Touch screens only count the finger lifting (pointerup / touchend / click) as the gesture that
+// allows sound, not the press; listen to all of them so the music starts on the first pour.
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { capture: true });
 // Pause when the post is scrolled away or the app is in the background.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) void ctx?.suspend(); else if (unlocked) void ctx?.resume();
@@ -239,10 +240,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---------------- The sound menu: music, effects and vibration on/off ----------------
-export function mountSoundPanel(panel: HTMLElement, toggle: HTMLElement) {
+/** Builds the sound switches into `panel`. With a `toggle` button the panel pops up and closes on
+ * a tap elsewhere; without one (inside the game's menu sheet) it simply stays in place. */
+export function mountSoundPanel(panel: HTMLElement, toggle?: HTMLElement) {
   const sync = () => {
-    toggle.classList.toggle('muted', !on.music && !on.sfx);
-    toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    toggle?.classList.toggle('muted', !on.music && !on.sfx);
+    toggle?.setAttribute('aria-expanded', String(!panel.hidden));
     for (const k of ['music', 'sfx', 'vib'] as const) {
       panel.querySelectorAll<HTMLButtonElement>(`[data-snd="${k}"]`).forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.val === 'on') === on[k])));
     }
@@ -262,11 +265,13 @@ export function mountSoundPanel(panel: HTMLElement, toggle: HTMLElement) {
     save(); syncMusic(); sync();
     if (k === 'vib' && on.vib) buzz(30); // a sample, so you feel what you turned on
   });
-  const show = (open: boolean) => { panel.hidden = !open; sync(); };
-  toggle.addEventListener('click', () => show(panel.hidden === true));
-  // A tap anywhere else closes the menu.
-  addEventListener('pointerdown', (e) => {
-    if (!panel.hidden && !panel.contains(e.target as Node) && !toggle.contains(e.target as Node)) show(false);
-  }, { capture: true });
+  if (toggle) {
+    const show = (open: boolean) => { panel.hidden = !open; sync(); };
+    toggle.addEventListener('click', () => show(panel.hidden === true));
+    // A tap anywhere else closes the menu.
+    addEventListener('pointerdown', (e) => {
+      if (!panel.hidden && !panel.contains(e.target as Node) && !toggle.contains(e.target as Node)) show(false);
+    }, { capture: true });
+  }
   sync();
 }

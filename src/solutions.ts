@@ -19,38 +19,38 @@ export const SOLUTIONS: Record<string, Shot[]> = {
   "n2": [
     {
       "tick": 0,
-      "angle": -1.687341,
-      "power": 0.42,
-      "spin": 0.6
+      "angle": -1.720084,
+      "power": 0.228672,
+      "spin": 0
     },
     {
-      "tick": 82,
+      "tick": 92,
       "angle": -1.47732,
       "power": 0.393825,
       "spin": 0
     },
     {
-      "tick": 198,
-      "angle": -1.647401,
-      "power": 0.433257,
+      "tick": 208,
+      "angle": -1.636246,
+      "power": 0.45,
       "spin": 0
     }
   ],
   "n3": [
     {
       "tick": 100,
-      "angle": -1.630364,
-      "power": 0.72,
-      "spin": -0.6
+      "angle": -1.626001,
+      "power": 0.78,
+      "spin": 0
     },
     {
-      "tick": 192,
-      "angle": -1.953148,
-      "power": 0.75,
-      "spin": 0.6
+      "tick": 188,
+      "angle": -1.944422,
+      "power": 0.96,
+      "spin": 0
     },
     {
-      "tick": 326,
+      "tick": 284,
       "angle": -1.492895,
       "power": 0.451414,
       "spin": 0

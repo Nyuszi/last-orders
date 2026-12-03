@@ -6,6 +6,8 @@ import { createTelemetryRouter } from '@devvit/analytics/server/reddit';
 import { todayKey } from '../generator';
 import { nightNumber } from '../daily';
 import { CALENDAR_END, daysLeft, key, nightFor } from './nights';
+import { boardFor, recordTry, sanitizeShots, seedTestPlayers, verifiedScore } from './board';
+import { createShot, getShot, recordAttempt } from './shots';
 
 export const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -25,7 +27,7 @@ app.get('/api/night', async (_req, res) => {
   res.json(await nightFor(postDate()));
 });
 
-interface ResultReq { tries: number; won: boolean; pours: number; tips: number; help: boolean }
+interface ResultReq { tries: number; won: boolean; pours: number; tips: number; help: boolean; shots?: unknown }
 
 /** Called once per finished night attempt. Counts players, clears, tries and streaks. */
 app.post('/api/result', async (req, res) => {
@@ -51,7 +53,27 @@ app.post('/api/result', async (req, res) => {
     }
     await redis.expire(`cleared:${date}`, KEEP_S);
   }
-  res.json(await statsFor(date, user));
+  // The leaderboard (M1 + M2): the server replays the pours with the game's own physics, so the
+  // score is the one they really earn, and only your best try of the day counts. A night played
+  // with "Show me how" is not ranked.
+  let score: number | undefined;
+  const shots = sanitizeShots(r.shots);
+  if (shots.length) {
+    const night = await nightFor(date);
+    score = verifiedScore(night.level, shots).score;
+    if (user && !r.help) {
+      const name = context.username ?? (await reddit.getCurrentUsername().catch(() => undefined)) ?? 'bartender';
+      await recordTry(redis, date, user, name, score, shots);
+    }
+  }
+  await seedTestPlayers(redis, date);
+  res.json({ ...(await statsFor(date, user)), score, board: await boardFor(redis, date, user) });
+});
+
+/** Tonight's board as this player sees it (for opening it again later). */
+app.get('/api/board', async (_req, res) => {
+  await seedTestPlayers(redis, postDate());
+  res.json(await boardFor(redis, postDate(), context.userId));
 });
 
 async function statsFor(date: string, user?: string) {
@@ -89,6 +111,65 @@ app.post('/api/share', async (req, res) => {
   const body = lines.join('  \n');
   const comment = await reddit.submitComment({ id: parent as `t1_${string}` | `t3_${string}`, text: body, runAs: 'USER' });
   res.json({ ok: true, id: comment.id });
+});
+
+// ---------------- Shared shots ----------------
+// "Share this shot": the pours up to a try's best moment, under a short id that rides in Reddit's
+// share link (no new post). Whoever opens the link watches it, then tries the same shot.
+
+async function playerName(): Promise<string> {
+  return context.username ?? (await reddit.getCurrentUsername().catch(() => undefined)) ?? 'a bartender';
+}
+
+/**
+ * A link to this post that carries the shot's id. Reddit reads the `devvitshare` query parameter
+ * and hands its user data to the game (getShareData). Built here because Reddit's share sheet on
+ * desktop copied the subreddit's address without it (playtest).
+ */
+function shotLink(id: string): string | null {
+  const post = context.postId, sub = context.subredditName;
+  if (!post || !sub) return null;
+  // presentation 1 = EXPANDED: Reddit opens the post straight into the big view (playtest: "can it
+  // instantly open the game"); the start screen then goes on to the game by itself.
+  const share = JSON.stringify({ path: '', params: {}, hash: '', userData: id, presentation: 1, title: 'Watch the replay' });
+  return `https://www.reddit.com/r/${sub}/comments/${post.replace(/^t3_/, '')}/?devvitshare=${encodeURIComponent(share)}`;
+}
+
+/** "Copy link to your game": the whole try (the server replays it for the score and the best shot). */
+app.post('/api/shot', async (req, res) => {
+  const b = req.body as { shots?: unknown };
+  const date = postDate();
+  const id = await createShot(redis, (await nightFor(date)).level, date, await playerName(), b.shots);
+  if (!id) { res.status(400).json({ error: 'no pours to share' }); return; }
+  res.json({ id, url: shotLink(id) });
+});
+
+/** "Post it in the comments": the replay's link as a reply to the night's pinned comment. */
+app.post('/api/shot/comment', async (req, res) => {
+  const shot = await getShot(redis, (req.body as { id?: unknown }).id);
+  const url = shot && shotLink(shot.id);
+  if (!shot || !url) { res.status(404).json({ error: 'no such shot' }); return; }
+  const parent = (await redis.get(`pin:${shot.date}`)) ?? context.postId;
+  if (!parent) { res.status(400).json({ error: 'no post' }); return; }
+  const name = shot.by.replace(/[*_~`\\[\]]/g, (c) => '\\' + c);
+  const how = shot.served === shot.orders ? 'everyone served' : `${shot.served} of ${shot.orders} served`;
+  // Plain bold name, not u/name, so nobody gets a mention ping.
+  const text = `**${name}** played Night ${nightNumber(shot.date)}: ${shot.score}¢, ${how}. Can you beat it?  \n[Watch the replay](${url})`;
+  const comment = await reddit.submitComment({ id: parent as `t1_${string}` | `t3_${string}`, text, runAs: 'USER' });
+  res.json({ ok: true, id: comment.id });
+});
+
+app.get('/api/shot', async (req, res) => {
+  const shot = await getShot(redis, req.query.id);
+  if (!shot) { res.status(404).json({ error: 'no such shot' }); return; }
+  res.json(shot);
+});
+
+app.post('/api/shot/try', async (req, res) => {
+  const b = req.body as { id?: unknown; attempt?: unknown };
+  const shot = await getShot(redis, b.id);
+  if (!shot) { res.status(404).json({ error: 'no such shot' }); return; }
+  res.json(await recordAttempt(redis, (await nightFor(shot.date)).level, shot, context.userId, b.attempt));
 });
 
 // ---------------- Daily post ----------------

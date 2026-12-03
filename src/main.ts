@@ -1,9 +1,11 @@
 import { LEVELS, NPCS, type Level, type NpcId } from './levels';
-import { Renderer, W, H, type Aim } from './render';
+import { Renderer, W, H, PW, type Aim } from './render';
 import { SERVE_REACH, Sim, STEP_MS, pointInPoly, type Shot, type SimEvent, type Status } from './sim';
 import { SOLUTIONS } from './solutions';
 import { fetchNight, requestedDate } from './daily';
-import { detectReddit, journey, onReddit, reportResult, shareResult } from './reddit';
+import { detectReddit, fetchBoard, fetchShot, journey, onReddit, postShotComment, reportAttempt, reportResult, shareResult, shareShot, sharedShotId, type Board, type BoardRow, type SharedShot } from './reddit';
+import { bestMoment, madeShot, type MomentWord } from './moments';
+import { FINISH_BONUS, nightScore, servedEveryone } from './score';
 import { buzz, hum, stopHum, sfx, mountSoundPanel, type SfxId } from './audio';// Every portrait in assets/portraits is picked up automatically, keyed by its file name
 // ("<customer>-<mood>.webp"), so new art only has to be dropped into the folder.
 const PORTRAIT_FILES = import.meta.glob<string>('./assets/portraits/*.webp', { eager: true, query: '?inline', import: 'default' });
@@ -26,6 +28,7 @@ const ANIM_FILES = import.meta.glob<string>('./assets/sprites/anim-*.png', { eag
 for (const [path, url] of Object.entries(ANIM_FILES)) renderer.setNpcImage(path.match(/(anim-[\w-]+)\.png$/)![1], url);
 // Pete's slapping arm, drawn across the bar from the hand-drawn sleeve and hand.
 import peteArmUrl from './assets/sprites/pete-arm.png?inline';
+import barSignUrl from './assets/sprites/bar-sign.webp?inline';
 renderer.setArmImage(peteArmUrl);
 
 const DRINK_COLOR: Record<string, string> = { beer: '#e8b24a', rye: '#b5652c', whiskey: '#c77b2e', sarsaparilla: '#5a2c17', water: '#bfe0ea' };
@@ -40,6 +43,11 @@ const isDaily = () => dailyLoaded && levelIndex === 0;
 let sim: Sim;
 let mode: 'play' | 'replay' = 'play';
 let replayShots: Shot[] = [];
+/** A shot opened from a share link, and where we are with it: watching it, or trying it yourself. */
+let shared: SharedShot | null = null;
+let shotStage: 'watch' | 'try' | null = null;
+/** Big moments get the full show (coins, freeze, gold slam) in play, and while watching a shared shot. */
+const loud = () => mode === 'play' || shotStage === 'watch';
 let recorded: Shot[] = [];
 let aim: Aim | null = null;
 /** A finger (or the mouse) held on the bar, aiming. */
@@ -85,7 +93,7 @@ const helpUsed = { has: (id: string) => night(id).help };
 function markHelpUsed(id: string) { night(id).help = true; saveProgress(); }
 /** A try starts when the first drink of a fresh night is poured (switching nights doesn't count). */
 function countTryIfFirstPour() {
-  if (mode !== 'play' || sim.shots.length !== 1) return;
+  if (mode !== 'play' || sim.shots.length !== 1 || shotStage) return;
   night(sim.level.id).tries++;
   if (isDaily()) journey.start();
   saveProgress();
@@ -108,6 +116,8 @@ const tapKnob = $<HTMLImageElement>('tap-knob');
 const tapBeer = $('tap-beer');
 const tapLast = $('tap-last');
 $<HTMLImageElement>('tap-top').src = tapSprite('tap-top');
+// The saloon's sign hangs on the left wall above the glasses (desktop only, where the wall shows).
+$<HTMLImageElement>('bar-sign').src = barSignUrl;
 $<HTMLImageElement>('tap-tray').src = tapSprite('tap-tray');
 tapKnob.src = tapSprite('tap-knob');
 $('tap-column').style.backgroundImage = `url(${tapSprite('tap-mid')})`;
@@ -206,8 +216,12 @@ pad.addEventListener('keydown', (e) => {
 pad.tabIndex = 0;
 $('spin-reset').onclick = () => { spin = 0; spinY = 0; drawPad(); sfx('spinReset'); };
 
-// ---------------- Sound ----------------
-mountSoundPanel($('sound'), $('sound-btn'));
+// The practice nights (1, 2, 3) are for development and testing: release builds show tonight only.
+const SHOW_PRACTICE = import.meta.env.DEV;
+if (!SHOW_PRACTICE) $('nights-row').hidden = true;
+
+// ---------------- Sound (inside the menu sheet) ----------------
+mountSoundPanel($('sound'));
 // Every button clicks, except the ones that have a sound of their own.
 const OWN_SOUND = new Set(['help-btn', 'spin-reset']);
 document.addEventListener('click', (e) => {
@@ -216,14 +230,33 @@ document.addEventListener('click', (e) => {
   sfx('click');
 });
 
-// Spin is an advanced control, hidden behind a small button until opened (remembered per browser).
-function setSpinOpen(open: boolean) {
-  $('app').classList.toggle('spin-open', open);
-  $('spin-toggle').setAttribute('aria-expanded', String(open));
-  try { localStorage.setItem('lo-spin-open', open ? '1' : '0'); } catch { /* private mode */ }
+// Spin is leaving the game (it serves 1 order in the whole calendar that a straight pour can't).
+// The pad stays in the page, hidden, so "Show me how" can still replay stored solutions that use it.
+
+// ---------------- Menu: one button, one sheet ----------------
+const menuEl = $('menu'), menuBtn = $('menu-btn'), menuScrim = $('menu-scrim');
+function setMenu(open: boolean) {
+  if (open === !menuEl.hidden) return;
+  if (open) cancelCharge();
+  menuEl.hidden = !open;
+  menuScrim.hidden = !open;
+  menuBtn.setAttribute('aria-expanded', String(open));
+  sfx(open ? 'open' : 'close');
 }
-$('spin-toggle').onclick = () => setSpinOpen(!$('app').classList.contains('spin-open'));
-try { setSpinOpen(localStorage.getItem('lo-spin-open') === '1'); } catch { setSpinOpen(false); }
+menuBtn.onclick = () => setMenu(menuEl.hidden === true);
+menuScrim.addEventListener('pointerdown', (e) => { e.preventDefault(); setMenu(false); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menuEl.hidden) setMenu(false); });
+
+// ---------------- Things you've been shown once (demo, one-time cards) ----------------
+const SEEN_KEY = 'lo-seen';
+// Local dev server: every reload is a first visit again, like the progress below.
+if (import.meta.env.DEV) try { localStorage.removeItem(SEEN_KEY); } catch { /* private mode */ }
+const seen = new Set<string>();
+try { for (const k of JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]')) seen.add(String(k)); } catch { /* storage unavailable */ }
+function markSeen(...keys: string[]) {
+  for (const k of keys) seen.add(k);
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen])); } catch { /* storage unavailable */ }
+}
 
 // ---------------- Levels and HUD ----------------
 function loadLevel(i: number, asReplay = false, kind: 'REPLAY' | 'SOLUTION' = 'REPLAY') {
@@ -231,7 +264,14 @@ function loadLevel(i: number, asReplay = false, kind: 'REPLAY' | 'SOLUTION' = 'R
   if (asReplay && kind === 'SOLUTION') savedSpin = spin;
   replayKind = kind;
   lesson = null;
+  shotStage = null;
+  $('shotcard').hidden = true;
   if (document.getElementById('cutin')) clearCutIns();
+  // A new night: no coins still flying from the last one, no show still on screen.
+  document.querySelectorAll('.coin').forEach((c) => c.remove());
+  coinsInFlight = 0;
+  if (document.getElementById('photo')) { $('photo').hidden = true; $('fever').hidden = true; $('soclose').hidden = true; canvas.classList.remove('fever-zoom'); }
+  pourShow = null;
   if (document.getElementById('joy')) { clearTimeout(joyTimer); joyEl.hidden = true; }
   peteSlapShown = false; lastServed = null;
   aimAngle = -Math.PI / 2; charging = null; charge = 0;
@@ -249,19 +289,18 @@ function loadLevel(i: number, asReplay = false, kind: 'REPLAY' | 'SOLUTION' = 'R
   drag = null;
   clearTimeout(resultTimer);
   $('result').hidden = true;
-  $('sub').textContent = `NIGHT ${level.night} · ${level.title.toUpperCase()}`;
-  $('blurb').textContent = level.blurb;
-  $('par').textContent = `${level.pours} POURS`;
+  $('skip').hidden = !asReplay;
   shownHint = '';
-  const narrow = matchMedia('(max-width: 520px)').matches;
   if (!asReplay) {
     $('hint').classList.add('fade');
-    showHowto(introText(level), currentTry(level.id) <= 1);
+    // The demo plays until you've poured your first drink ever; after that a night just starts.
+    if (seen.has('demo')) closeIntro(true); else showHowto(true);
+    showCards(false);
   } else {
     closeIntro(true);
-    setHint(kind === 'SOLUTION' ? "Here's one way to serve everyone. Watch the power and spin." : 'Replaying your night: same numbers per pour, same result.');
+    hideCards();
+    setHint(kind === 'SOLUTION' ? "Here's one way to serve everyone." : 'Replay');
   }
-  void narrow;
   renderNights();
   updateHud();
 }
@@ -276,11 +315,10 @@ function setHint(text: string) {
   hintTimer = window.setTimeout(() => el.classList.add('fade'), 7000);
 }
 
-// ---------------- How to play overlay: shown when a night loads ----------------
-// It sits over the bar and takes the first tap, so nothing is poured before you've read it.
-// Underneath, the real game plays a demo pour on a throwaway copy of tonight's bar: the hand
-// pulls back, the real aim guideline appears, the drink slides into one of the bar's items.
-// Labels say what each item does. The demo only plays on the first try of a night.
+// ---------------- How to play, without words ----------------
+// On a first visit the real game plays a demo pour on a throwaway copy of tonight's bar: the
+// hand turns the aim, pulls the tap and lets go, over three pictograms (aim, pull, stop). It never
+// blocks the bar: the first touch on the bar or the tap ends the demo and starts the night.
 let wantDemo = false;
 type DemoShot = { angle: number; power: number };
 let demo: null | {
@@ -298,15 +336,12 @@ const DEMO_BETWEEN_MS = 500, DEMO_AFTER_MS = 1400, DEMO_MAX_ROLL_MS = 5000;
 /** Only physical effects show during the demo: no speech bubbles, tips or bonus pop-ups. */
 const DEMO_EVENTS = new Set<SimEvent['t']>(['tip', 'smash', 'thud', 'contact', 'bank', 'slam', 'settled']);
 
-function showHowto(text: string, withDemo: boolean) {
-  $('howto-text').textContent = text;
+function showHowto(withDemo: boolean) {
   $('howto').hidden = false;
-  $('help-btn').setAttribute('aria-pressed', 'true');
   introOpen = true;
   wantDemo = withDemo;
   demo = null;
   $('ghost').hidden = true;
-  requestAnimationFrame(placeTags);
 }
 function closeIntro(quiet = false) {
   if (introOpen && !quiet) sfx('close');
@@ -315,34 +350,19 @@ function closeIntro(quiet = false) {
   wantDemo = false;
   demo = null;
   $('howto').hidden = true;
-  $('help-btn').setAttribute('aria-pressed', 'false');
   $('ghost').hidden = true;
   // Clear the demo's splashes and bubbles (and its tap pull); the real bar is untouched.
   if (wasDemo) { renderer.reset(); showPower(0, true); }
 }
-$('howto').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); closeIntro(); });
-
-/** The intro line: on phones the scene line too, since the orders box hides it there. */
-function introText(level: Level) {
-  const hint = howToHint(level.hint);
-  return matchMedia('(max-width: 520px)').matches ? `${level.blurb} ${hint}` : hint;
-}
-const AIM_HOW = 'Drag sideways on the bar to turn the aim';
-/** Nights generated before the beer tap still say "Drag back to pour"; tell them the new way. */
-function howToHint(hint: string) {
-  if (/^drag back/i.test(hint)) return `${AIM_HOW}, then pull the beer tap down and let go to pour. Stop each drink inside its dotted circle.`;
-  // Stored nights still say "Touch the bar to aim" from when the aim jumped to your finger.
-  return hint.replace(/^touch the bar to aim/i, AIM_HOW);
-}
-// "?": bring the how-to overlay and its demo back at any point between pours.
+// Menu > How to play: the demo pour (only before the first pour: closing it resets the
+// renderer, which would wipe this night's broken glass and walk-outs), and the cards for
+// everything on tonight's bar, seen before or not, until the next pour.
 $('help-btn').onclick = () => {
-  if (introOpen) { closeIntro(); return; } // the "?" toggles the overlay
+  setMenu(false);
   if (mode !== 'play' || sim.status !== 'aiming' || drag) return;
   cancelCharge();
-  // The demo pour only before the first pour: closing it resets the renderer, which would
-  // wipe this night's broken glass and walk-outs.
-  showHowto(introText(sim.level), sim.shots.length === 0);
-  sfx('open');
+  if (sim.shots.length === 0) showHowto(true);
+  showCards(true);
 };
 
 const toScreen = (x: number, y: number) => {
@@ -454,61 +474,68 @@ function placeHand(x: number, y: number) {
   ghostEl.hidden = false;
 }
 
-/** Labels on the things on tonight's bar, so it's clear what you may hit and what not. */
-function placeTags() {
-  const box = $('howto-tags');
-  box.innerHTML = '';
-  if ($('howto').hidden) return;
-  const L = sim.level, c = L.counter;
-  const tags: { x: number; y: number; text: string; tone: '' | 'danger' | 'good'; ring?: boolean }[] = [];
-  const o = L.orders[0];
-  if (o) tags.push({ x: o.x, y: o.y, text: 'Stop the drink in its circle', tone: 'good', ring: true });
-  // Things to avoid get a warning sign on the object itself, and one shared "Avoid these" label.
-  const avoid = [...L.props.filter((p) => p.kind === 'hat'), ...L.posts];
-  if (avoid[0]) tags.push({ x: avoid[0].x, y: avoid[0].y - 22, text: 'Avoid these', tone: 'danger' });
-  // One "OK to hit" item: the one the demo pour aims at (no label on the peanuts: Pete's dream shows them).
-  const target = demoTarget(L);
-  // No label on the peanuts (Pete's dream shows them) or on the gold rail.
-  if (!target.label.startsWith('Peanuts') && !target.label.startsWith('Gold')) tags.push({ x: target.x, y: target.y, text: target.label, tone: '', ring: true });
-  // Then one rail type: at most five labels in all.
+/** One-time cards: the first time a thing appears for you, a small card points at it with an
+ * icon and a word or two. It goes after your first pour and never comes back (remembered per
+ * browser). Bonus items need no card: their rings and Pete's dream already say "hit me". */
+type NewThing = { key: string; x: number; y: number; icon: string; text: string; danger: boolean };
+let shownCards: string[] = [];
+/** Tonight's things worth a card: only the ones you haven't seen, or all of them (`all`, from the menu). */
+function newThings(L: Level, all = false): NewThing[] {
+  const out: NewThing[] = [];
+  const hat = L.props.find((p) => p.kind === 'hat');
+  if (hat) out.push({ key: 'hat', x: hat.x, y: hat.y - 8, icon: `<img src="${ITEM_FILES['./assets/sprites/item-hat.png']}" width="27" height="20" alt="">`, text: 'HANDS OFF', danger: true });
+  const pete = L.arm && L.npcs.find((n) => n.id === L.arm!.owner);
+  if (pete) out.push({ key: 'arm', x: pete.side === 'left' ? 120 : 270, y: L.arm!.y - 10, icon: `<img src="${peteArmUrl}" width="36" height="8" alt="">`, text: 'IT SLAPS', danger: true });
   const timber = L.rails.find((r) => (r.side === 'left' || r.side === 'right') && r.type === 'timber');
-  // A rail label goes at the point along its rail furthest from every other label.
-  const railTag = (r: (typeof L.rails)[number], text: string) => {
-    const x = r.side === 'left' ? c.x : c.x + c.w;
-    let best = (r.from + r.to) / 2, bestGap = -1;
-    for (let k = 1; k < 12; k++) {
-      const y = r.from + ((r.to - r.from) * k) / 12;
-      const gap = Math.min(...tags.map((t) => Math.hypot((t.x - x) * 0.5, t.y - y)), 1e9);
-      if (gap > bestGap) { bestGap = gap; best = y; }
-    }
-    tags.push({ x, y: best, text, tone: '' });
-  };
-  if (timber) railTag(timber, 'Dark rail: stops it dead');
-
-  const bw = box.clientWidth;
-  // Avoid items need no ring here: the bar draws a pulsing red ring and a warning sign on them all night.
-  const placed: { x: number; y: number }[] = [];
-  for (const t of tags.slice(0, 5)) {
-    const p = toScreen(t.x, t.y);
-    if (t.ring) {
-      const r = document.createElement('span');
-      r.className = `tag-ring ${t.tone}`;
-      r.style.left = `${p.x}px`; r.style.top = `${p.y}px`;
-      box.appendChild(r);
-    }
-    const el = document.createElement('span');
-    el.className = `tag ${t.tone}`;
-    el.textContent = t.text;
-    box.appendChild(el);
-    // Keep labels inside the bar area and off each other: nudge up if one is already close.
-    let y = p.y - (t.ring ? 12 : 0);
-    while (placed.some((q) => Math.abs(q.y - y) < 20 && Math.abs(q.x - p.x) < 120)) y -= 20;
-    const w = el.offsetWidth;
-    const x = Math.max(w / 2 + 2, Math.min(bw - w / 2 - 2, p.x));
-    el.style.left = `${x}px`; el.style.top = `${y}px`;
-    el.style.setProperty('--arrow', `${Math.max(8, Math.min(w - 8, w / 2 + (p.x - x)))}px`);
-    placed.push({ x, y });
+  if (timber) out.push({ key: 'timber', x: timber.side === 'left' ? L.counter.x + 4 : L.counter.x + L.counter.w - 4, y: (timber.from + timber.to) / 2, icon: '<span style="display:block;width:6px;height:18px;background:#3a2518;border:2px solid #1a0f0a"></span>', text: 'STOPS DEAD', danger: false });
+  const pd = sim.puddles[0];
+  if (pd) {
+    const cx = pd.poly.reduce((n, p) => n + p.x, 0) / pd.poly.length, cy = pd.poly.reduce((n, p) => n + p.y, 0) / pd.poly.length;
+    const sticky = pd.drink === 'sarsaparilla';
+    out.push({ key: sticky ? 'sticky' : 'slick', x: cx, y: cy, icon: `<span style="display:block;width:18px;height:10px;border-radius:40%;background:${sticky ? '#7a3a1e' : '#e8b24a'};border:2px solid #1a0f0a"></span>`, text: sticky ? 'STICKY' : 'SLIPPERY', danger: false });
   }
+  return out.filter((t) => all || !seen.has('card-' + t.key)).slice(0, 3);
+}
+/** Bumped on every showCards/hideCards, so a placement queued for an earlier night is dropped. */
+let cardsToken = 0;
+let cardsAll = false;
+function showCards(all = cardsAll) {
+  const box = $('cards');
+  box.innerHTML = '';
+  const token = ++cardsToken;
+  cardsAll = all;
+  const things = newThings(sim.level, all);
+  shownCards = things.map((t) => 'card-' + t.key);
+  if (!things.length) return;
+  // Wait a frame so the canvas has its size, then place each card above its thing.
+  requestAnimationFrame(() => {
+    if (token !== cardsToken) return;
+    box.innerHTML = '';
+    const bw = box.clientWidth;
+    const placed: { x: number; y: number }[] = [];
+    for (const t of things) {
+      const p = toScreen(t.x, t.y);
+      const el = document.createElement('div');
+      el.className = `newcard${t.danger ? ' danger' : ''}`;
+      el.innerHTML = `${t.icon}<span>${t.text}</span><span class="new">NEW</span>`;
+      box.appendChild(el);
+      let y = p.y;
+      while (placed.some((q) => Math.abs(q.y - y) < 30 && Math.abs(q.x - p.x) < 110)) y -= 30;
+      const w = el.offsetWidth;
+      const x = Math.max(w / 2 + 4, Math.min(bw - w / 2 - 4, p.x));
+      el.style.left = `${x}px`; el.style.top = `${y}px`;
+      el.style.setProperty('--arrow', `${Math.max(10, Math.min(w - 10, w / 2 + (p.x - x)))}px`);
+      placed.push({ x, y });
+    }
+  });
+}
+/** After the first pour the cards have done their job: hide them and never show them again. */
+function hideCards(remember = false) {
+  if (remember && shownCards.length) markSeen(...shownCards);
+  shownCards = [];
+  cardsAll = false;
+  cardsToken++;
+  $('cards').innerHTML = '';
 }
 
 function renderNights() {
@@ -522,7 +549,7 @@ function renderNights() {
     if (daily) b.classList.add('today');
     b.setAttribute('aria-label', daily ? `Tonight: night ${l.night}, ${l.title}` : `Practice night ${l.night}: ${l.title}`);
     if (i === levelIndex) b.setAttribute('aria-current', 'true');
-    b.onclick = () => { sfx('night'); loadLevel(i); };
+    b.onclick = () => { sfx('night'); setMenu(false); loadLevel(i); };
     nav.appendChild(b);
   });
 }
@@ -553,30 +580,8 @@ function pixelGlass(fill: string, mark: PourMark = '') {
 let earnedShown = 0;
 function updateHud() {
   const level: Level = sim.level;
-  const chips = $('chips');
-  chips.innerHTML = '';
-  const add = (text: string, cls: string) => {
-    const li = document.createElement('li');
-    li.textContent = text;
-    li.className = cls;
-    chips.appendChild(li);
-  };
-  // The order to pour now, big; every other order as a small numbered step (full text on hover).
-  const next = sim.nextOrder;
-  const cur = next >= 0 ? sim.orders[next] : null;
-  if (cur) add(`Now: ${NPCS[cur.owner].short} · ${cur.drink}`, 'chip-target chip-now');
-  sim.orders.forEach((o, i) => {
-    if (i === next) return;
-    const full = `${i + 1}. ${NPCS[o.owner].short} · ${o.drink}`;
-    add(o.cancelled ? `${i + 1} ✕` : o.served ? `${i + 1} ✓` : `${i + 1}`, `${o.served || o.cancelled ? 'chip-done' : 'chip-order'} chip-step`);
-    (chips.lastElementChild as HTMLElement).title = o.cancelled ? `${full} (left)` : o.served ? `${full} (served)` : full;
-  });
-  // Phones get short chips so the orders fit on one row.
-  const short = matchMedia('(max-width: 520px)').matches;
-  if (level.props.some((p) => p.kind === 'hat') && !sim.left.has('sheriff')) add(sim.hatWarned ? (short ? '⚠ Hat: last warning' : 'Hat: last warning!') : (short ? '⚠ Hat' : 'Hat: hands off'), 'chip-danger');
-  if (level.bonus) add(short ? '★ Peanuts' : 'Bonus: peanuts', `chip-bonus${sim.badges.has('Peanuts for Pete') ? ' got' : ''}`);
-  if (level.props.some((p) => p.kind === 'cards')) add(short ? '★ Cards' : 'Bonus: cards', `chip-bonus${sim.badges.has('Cheat exposed') ? ' got' : ''}`);
-
+  // Who to pour for is on the bar itself (the next customer calls their drink), so the HUD is
+  // only the glasses left and the tips, both on the beer tap.
   const pours = $('bottles');
   pours.innerHTML = '';
   // Pours left are all the same full glass; used ones get a stamp: red X miss/spill, gold tick
@@ -586,7 +591,7 @@ function updateHud() {
   pours.classList.toggle("many", total > 6); // long rows shrink instead of wrapping
   for (let i = 0; i < total; i++) {
     const result = sim.pourResults[i];
-    const mark: PourMark = !result ? '' : result === 'perfect' ? 'perfect' : result === 'served' || result === 'trick' ? 'served' : result === 'peanuts' || result === 'cards' ? 'bonus' : 'miss';
+    const mark: PourMark = !result ? '' : result === 'perfect' ? 'perfect' : result === 'served' || result === 'trick' ? 'served' : result === 'peanuts' || result === 'cards' || result === 'double' ? 'bonus' : 'miss';
     const fill = !result ? '#f2b53a' : '#3a2a20'; // used glasses are emptied, so the stamp stands out
     pours.insertAdjacentHTML('beforeend', pixelGlass(fill, mark));
     if (i >= level.pours) {
@@ -597,54 +602,90 @@ function updateHud() {
   }
   earnedShown = sim.extraPours;
   pours.setAttribute('aria-label', `${sim.poursLeft} of ${total} pours left`);
-  // The count, in words: the glasses alone (gold served, red missed, coloured = next, dark = unused) were unclear.
-  $('pours-left').textContent = `${sim.poursLeft} left`;
-  $('pours-left').classList.toggle('last', sim.poursLeft === 1);
-  $('tips').textContent = `${sim.tips}c`;
-  $('help-tag').hidden = !helpUsed.has(level.id);
-  $('try-tag').textContent = `TRY ${currentTry(level.id)}`;
+  sizeGlasses();
+  // While coins are flying the total waits for them (they count it up when they land).
+  if (!coinsInFlight) setTips(sim.tips);
   drawPad();
 }
 
 // Size the bar from the whole stage (minus the beer tap), not from the board, so the
 // board can shrink to the bar's width and keep the tap right next to it.
 const stage = $('stage');
-// Must match the landscape media query in style.css. There the bar is sized from the full
-// height first and the side column (min LANDSCAPE_SIDE px) gets whatever width is left.
+// Must match the landscape media query in style.css: there the phone layout stands centred at
+// full height, with the saloon wall on both sides and the back-bar shelf on the left wall.
 const landscape = matchMedia('(min-width: 600px) and (min-aspect-ratio: 1/1)');
-const LANDSCAPE_SIDE = 220;
-// Phones: the bar may lose up to FLOOR_CROP world units of empty floor on each side (nobody
-// stands there) so it can fill the height.
-const phone = matchMedia('(max-width: 520px)');
-const FLOOR_CROP = 30;
-/** The tap sits left of the bar (between the side column and the bar on desktop), and on
- * phones right of it, under the thumb of the hand holding the phone. */
-function placeMeter() {
-  const pw = $('power');
-  if (phone.matches) { if (pw.nextElementSibling !== null || pw.parentElement !== stage) stage.appendChild(pw); }
-  else if (pw.nextElementSibling !== board) stage.insertBefore(pw, board);
+/** Desktop: the narrowest each wall beside the bar may get (the shelf needs room). */
+const WING_MIN = 130;
+// Portrait: the bar may lose up to FLOOR_CROP world units of empty floor on each side (nobody
+// stands that far out) so it can be as big as the screen's width allows.
+const FLOOR_CROP = 44;
+/** Tonight's glasses: on the back-bar shelf on desktop. On portrait screens they stand on the floor
+ * in the bar's bottom-right corner, beside the tap (E1), stacked from the bottom up. */
+function placeBottles() {
+  const bottles = $('bottles');
+  const home = landscape.matches ? $('backbar') : board;
+  if (bottles.parentElement !== home) home.appendChild(bottles);
+}
+/** Bar units down the bar below which no customer sits or has their name (the lowest seat in the
+ * calendar is at 430), so the glasses never cover anyone. */
+const GLASSES_FROM_Y = 478;
+/** Portrait: full-size glasses (36 px tall) between the floor's bottom and GLASSES_FROM_Y. When one
+ * column would make them small (a bar that fills the height leaves little floor), they stand in two
+ * columns, which still stay clear of the bar's rail; only then do they shrink. */
+function sizeGlasses() {
+  const el = $('bottles'), n = el.children.length;
+  if (landscape.matches || !n) return;
+  const c = canvas.getBoundingClientRect(), b = board.getBoundingClientRect();
+  const room = b.bottom - 8 - (c.top + (GLASSES_FROM_Y / H) * c.height);
+  const gap = 4, full = 36;
+  let cols = 1, gh = full;
+  for (; cols <= 2; cols++) {
+    const rows = Math.ceil(n / cols);
+    gh = (room - gap * (rows - 1)) / rows;
+    if (gh >= 30 || cols === 2) break;
+  }
+  el.style.setProperty('--gh', `${Math.max(16, Math.min(full, gh))}px`);
+  el.style.setProperty('--cols', String(cols));
+}
+/** Desktop: the back-bar shelf fits its wall (Reddit's window leaves a narrow one): up to four
+ * glasses a row at full size, fewer columns before smaller glasses. */
+function sizeShelf() {
+  const wall = $('wing-left').clientWidth - 24; // the wall's own side padding
+  const room = wall - 2 * 14 - 2 * 3; // the shelf's padding and frame
+  const gap = 10;
+  let cols = 4, g = 34;
+  while (cols > 2 && cols * g + (cols - 1) * gap > room) cols--;
+  if (cols * g + (cols - 1) * gap > room) g = Math.max(16, Math.floor((room - (cols - 1) * gap) / cols));
+  const shelf = $('backbar');
+  shelf.style.setProperty('--cols', String(cols));
+  shelf.style.setProperty('--g', `${g}px`);
+  shelf.style.setProperty('--row', `${Math.round(g * 1.3) + 22}px`);
 }
 function fit() {
-  placeMeter();
+  placeBottles();
   requestAnimationFrame(() => showPower(0, true));
-  const s = stage.getBoundingClientRect(), cs = getComputedStyle(stage);
-  const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-  const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-  const pw = $('power');
-  const meter = pw.parentElement === stage ? pw.getBoundingClientRect().width + parseFloat(cs.columnGap || '0') : 0;
-  const width = landscape.matches ? document.documentElement.clientWidth - LANDSCAPE_SIDE - 12 : s.width;
+  const s = stage.getBoundingClientRect();
+  const tap = tapEl.getBoundingClientRect().width;
   // Desktop: size from the window height, not the stage (the bar itself would hold the stage open
-  // when the window shrinks).
-  const height = landscape.matches ? document.documentElement.clientHeight - padY : s.height - padY - (phone.matches ? 0 : 6);
-  let w = width - padX - meter - 6;
-  if (phone.matches) w = (w * W) / (W - 2 * FLOOR_CROP); // the board clips the empty floor edges
+  // when the window shrinks), and leave room for both walls.
+  const height = landscape.matches ? document.documentElement.clientHeight : s.height;
+  let w = (landscape.matches ? document.documentElement.clientWidth - 2 * WING_MIN : s.width) - tap;
+  if (!landscape.matches) w = (w * W) / (W - 2 * FLOOR_CROP); // the board clips the empty floor edges
   renderer.resize(Math.max(100, w), Math.max(100, height));
-  // Keep the item labels on their items when the bar is resized (the hand follows by itself).
-  const h = document.getElementById('howto');
-  if (h && !h.hidden) requestAnimationFrame(() => placeTags());
+  // Any floor around the bar continues the canvas's floor boards (one line every 9 buffer
+  // pixels, from x = 4), so no part of the screen reads as empty.
+  const cw = parseFloat(canvas.style.width);
+  const k = cw / PW;
+  board.style.setProperty('--fk', `${k}px`);
+  board.style.setProperty('--fx', `${(board.clientWidth - cw) / 2 + 4 * k}px`);
+  sizeGlasses();
+  if (landscape.matches) sizeShelf();
+  // Keep the one-time cards on their things when the bar is resized.
+  if (shownCards.length) requestAnimationFrame(() => showCards());
 }
 new ResizeObserver(fit).observe(stage);
 addEventListener('resize', fit);
+addEventListener('resize', () => fitCard());
 
 // ---------------- What's this? Hover (mouse) or tap (touch) to explain things ----------------
 type Tip = { title: string; text: string; tone: 'danger' | 'order' | 'bonus' | 'info' };
@@ -675,8 +716,11 @@ function describeAt(wx: number, wy: number): Tip | null {
   for (const g of sim.glasses) {
     if (!g.body || !near(g.body.position.x, g.body.position.y, 13)) continue;
     const who = g.owner ? `${NPCS[g.owner].short}'s ${g.drink}` : g.drink;
-    if (g.role === 'served') return { tone: 'info', title: `${who.toUpperCase()} · SERVED`, text: 'Knock it out of its circle and they\'ll want another.' };
+    if (g.role === 'served') return { tone: 'info', title: `${who.toUpperCase()} · SERVED`, text: g.second ? 'Their second drink: a double (+25c).' : 'Knock it out of its circle and they\'ll want another. Knock another of theirs in for a double (+25c).' };
     if (g.role === 'stray') return { tone: 'order', title: `${who.toUpperCase()} · MISSED`, text: 'Still counts if you knock it into its circle (a trick shot, +25c). Drinks bounce off each other.' };
+    // Any drink just like the one a customer asked for counts in their circle (playtest, Dec 2).
+    const wants = sim.orders.find((o) => o.drink === g.drink && !o.cancelled);
+    if (wants) return { tone: 'order', title: who.toUpperCase(), text: `Knock it into ${NPCS[wants.owner].short}'s circle and it counts: a trick shot (+25c), or a double if they're already served.` };
     return { tone: 'info', title: who.toUpperCase(), text: 'A drink already on the bar. Drinks bounce off each other.' };
   }
   for (const p of L.posts) {
@@ -780,11 +824,16 @@ cutinLow.classList.add('lower');
 cutinLow.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
 cutinEl.after(cutinLow);
 const cutinTimers = new Map<HTMLElement, number>();
-function cutIn(npc: string, mood: string, line: string, el: HTMLElement = cutinEl, ms = 2200) {
+/** A reaction cut-in. With `stamp` (the big wins, G1) the band shows a stamp, e.g. "PERFECT!"
+ * and "+50¢", instead of a speech line. */
+function cutIn(npc: string, mood: string, line: string, el: HTMLElement = cutinEl, ms = 2200, stamp?: { word: string; plus: string }) {
   const src = PORTRAITS[`${npc}-${mood}`] ?? PORTRAITS[`${npc}-any`];
   if (!src) return;
   el.classList.remove(...Object.values(CUTIN_MOOD));
   el.classList.add(CUTIN_MOOD[mood] ?? 'mood-angry');
+  el.classList.toggle('stamp-mode', !!stamp);
+  el.querySelector('.cutin-stamp b')!.textContent = stamp?.word ?? '';
+  el.querySelector('.cutin-stamp span')!.textContent = stamp?.plus ?? '';
   // The portrait stands on the side of the bar where the customer sits, facing the bar.
   el.classList.toggle('right', sim.level.npcs.find((n) => n.id === npc)?.side === 'right');
   el.querySelector('img')!.src = src;
@@ -862,10 +911,14 @@ const TAP_SLOP = 8;
  * A full drag across the bar turns the aim about 62 degrees.
  */
 const AIM_PER_UNIT = 0.7 / 250;
-/** Turns the aim by how far the finger has slid sideways since it touched down. */
+/** A mouse aims the same way as a finger, but turns the aim this much faster: mouse sweeps are
+ * longer than finger slides, and a desktop bar is drawn bigger. A full drag across turns ~93°. */
+const MOUSE_AIM_BOOST = 1.5;
+/** Turns the aim by how far the finger (or mouse) has slid sideways since it touched down. */
 function aimByDrag(e: PointerEvent) {
   if (!drag) return;
-  aimAngle = clampAngle(drag.aim0 + (toWorld(e).x - drag.wx0) * AIM_PER_UNIT);
+  const rate = AIM_PER_UNIT * (e.pointerType === 'mouse' ? MOUSE_AIM_BOOST : 1);
+  aimAngle = clampAngle(drag.aim0 + (toWorld(e).x - drag.wx0) * rate);
   aimTick();
 }
 /** A soft tick for every few degrees the aim turns, like a ratchet. */
@@ -882,10 +935,15 @@ function pullTick() {
   if (step !== pullStep) { if (step > 0) sfx('tapPull', charge); pullStep = step; }
 }
 
+// Mouse and touch play the same: drag sideways on the bar to aim (a mouse a bit faster), pull the
+// beer tap down to pour. A click or tap without dragging explains the thing under it.
 canvas.addEventListener('pointerdown', (e) => {
   if (mode !== 'play' || sim.status !== 'aiming' || sim.poursLeft <= 0) return;
-  // The first tap of a night only closes the intro, so nobody aims blind under the text.
-  if (introOpen) { closeIntro(); return; }
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // The bar is never covered: the first touch ends the demo and goes straight to aiming, and the
+  // cards go as soon as you grab to aim (playtest).
+  if (introOpen) closeIntro(true);
+  if (shownCards.length) hideCards(true);
   canvas.setPointerCapture(e.pointerId);
   $('hint').classList.add('fade');
   tipEl.hidden = true;
@@ -904,19 +962,11 @@ canvas.addEventListener('pointerup', (e) => {
 });
 canvas.addEventListener('pointercancel', () => { drag = null; });
 
-/** A short line at the top of the bar while you pull (not the intro, which is closed by now). */
-function pullHint(text: string) {
-  const el = $('hint');
-  if (el.textContent !== text) el.textContent = text;
-  el.classList.remove('fade');
-  shownHint = text;
-  clearTimeout(hintTimer);
-}
-
 // The tap: press anywhere on it and drag down. The knob follows the finger 1:1 down the slot,
 // so a full pull is the whole height of the bar. Push back to the top and let go to cancel.
 tapEl.addEventListener('pointerdown', (e) => {
   if (mode === 'play' && introOpen) closeIntro();
+  if (mode === 'play' && shownCards.length) hideCards(true);
   if (!canShoot() || charging) return;
   e.preventDefault();
   tapEl.setPointerCapture(e.pointerId);
@@ -926,14 +976,12 @@ tapEl.addEventListener('pointerdown', (e) => {
   charge = 0; pullStep = 0;
   sfx('tapGrab');
   showPower(0, false);
-  pullHint('Pull the tap down, then let go to pour');
 });
 tapEl.addEventListener('pointermove', (e) => {
   if (charging?.by !== 'tap') return;
   charge = Math.max(0, Math.min(1, (e.clientY - charging.y0) / slotH()));
   pullTick();
   showPower(charge, false);
-  pullHint(charge < TAP_MIN ? 'Let go here to cancel' : 'Let go to pour · push back up to cancel');
 });
 tapEl.addEventListener('pointerup', () => { if (charging?.by === 'tap') { $('hint').classList.add('fade'); shootCharged(TAP_MIN); } });
 tapEl.addEventListener('pointercancel', () => { if (charging?.by === 'tap') { cancelCharge(); sfx('tapCancel'); $('hint').classList.add('fade'); } });
@@ -955,7 +1003,10 @@ function clampAngle(a: number) {
   const deg = (a * 180) / Math.PI;
   return (Math.max(-178, Math.min(-2, deg > 90 ? deg - 360 : deg)) * Math.PI) / 180;
 }
-function canShoot() { return mode === 'play' && sim.status === 'aiming' && sim.poursLeft > 0 && !introOpen; }
+function canShoot() {
+  if (shotStage === 'try' && (!shared || sim.shots.length > shared.pour || !$('shotcard').hidden)) return false;
+  return mode === 'play' && sim.status === 'aiming' && sim.poursLeft > 0 && !introOpen;
+}
 function cancelCharge() {
   charging = null; charge = 0;
   stopHum();
@@ -968,6 +1019,9 @@ function shootCharged(min: number) {
   // A quick Space tap (e.g. mashing to restart) or a tap pushed back up doesn't pour.
   if (power < min || !canShoot()) { if (power > 0.01) sfx('tapCancel'); return; }
   if (sim.fire(aimAngle, power, spin)) {
+    // Your first pour: the demo and tonight's one-time cards have done their job.
+    if (!seen.has('demo')) markSeen('demo');
+    hideCards(true);
     sfx('pour', power);
     buzz(12 + Math.round(power * 18)); // the tap lets go: a harder pull kicks harder
     recorded = [...sim.shots];
@@ -981,13 +1035,13 @@ function shootCharged(min: number) {
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|BUTTON)$/.test(e.target.tagName) && e.code === 'Space') return;
   const k = e.key.toLowerCase();
-  if ((k === 'q' || k === 'e' || e.code === 'Space') && mode === 'play') { if (introOpen) closeIntro(); }
+  if ((k === 'q' || k === 'e' || e.code === 'Space') && mode === 'play') { if (introOpen) closeIntro(); if (shownCards.length) hideCards(true); }
   if (k === 'q' || k === 'e') { turning = k === 'q' ? -1 : 1; fine = e.shiftKey; e.preventDefault(); }
   if (e.key === 'Shift') fine = true;
   if (e.code === 'Space') {
     e.preventDefault();
     // Didn't finish the night? Space starts it again straight away, even before the card shows.
-    if (!e.repeat && mode === 'play' && (sim.status === 'failed' || sim.status === 'out')) { loadLevel(levelIndex); return; }
+    if (!e.repeat && mode === 'play' && !shotStage && (sim.status === 'failed' || sim.status === 'out' || !$('result').hidden)) { loadLevel(levelIndex); return; }
     if (!e.repeat && canShoot() && !charging) { charging = { by: 'space', started: performance.now(), y0: 0 }; pullStep = 0; sfx('tapGrab'); }
   }
   if (e.key === 'Escape' && charging) { cancelCharge(); sfx('tapCancel'); }
@@ -1031,111 +1085,356 @@ function nearMiss(): string | null {
 
 // ---------------- Result card ----------------
 // A miss used to be ▫️, which looks like a broken character in Reddit comments.
-const RESULT_ICON: Record<string, string> = { perfect: '⭐', served: '🍺', trick: '🎱', peanuts: '🥜', cards: '🃏', miss: '❌', spill: '💦', smash: '💥' };
+const RESULT_ICON: Record<string, string> = { perfect: '⭐', served: '🍺', trick: '🎱', double: '🥃', peanuts: '🥜', cards: '🃏', miss: '❌', spill: '💦', smash: '💥' };
 
 function shareText(): string {
   const L = sim.level;
   const icons = sim.pourResults.map((r) => RESULT_ICON[r] ?? '❌').join('');
-  const par = L.orders.length;
-  const lines = [`LAST ORDERS · Night ${L.night} · ${L.title}`, `${icons}  Served ${sim.servedCount}/${L.orders.length} · ${sim.shots.length} pours (par ${par}) · Tips ${sim.tips}¢`];
-  // (A walk-out shows up through the "Sheriff walked out" badge on the next line.)
-  if (sim.badges.size) lines.push([...sim.badges].join(' · '));
-  const tryLine = [triesText(currentTry(L.id), sim.status === 'won')];
-  if (helpUsed.has(L.id)) tryLine.push('Used help');
-  lines.push(tryLine.join(' · '));
-  return lines.join('\n');
+  const lines = [`LAST ORDERS · Night ${L.night} · ${L.title}`, `${icons}  Score ${nightScore(sim)}¢ · Served ${sim.servedCount}/${L.orders.length}`];
+  if (sim.badges.size) lines.push([...sim.badges].filter((b) => b !== 'Sheriff walked out').join(' · '));
+  // J1: the try count only as a trophy, on a win.
+  const tail: string[] = [];
+  if (servedEveryone(sim)) tail.push(trophyText(currentTry(L.id)));
+  if (helpUsed.has(L.id)) tail.push('Used help');
+  if (tail.length) lines.push(tail.join(' · '));
+  return lines.filter(Boolean).join('\n');
+}
+/** J1: persistence as a trophy. */
+function trophyText(t: number) { return t === 1 ? 'First try!' : `Cracked it on try ${t}`; }
+
+/** Badges as icons (K1). The name is the tooltip and what a screen reader says. */
+const ITEM = (name: string) => ITEM_FILES[`./assets/sprites/item-${name}.png`];
+// Badge icons: smooth shapes on a 24-unit grid, drawn in the card's ink (sharp at any screen size).
+const ICON = (body: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const RING = (cx: number, cy: number, r: number) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="currentColor" stroke-width="2.6"/>`;
+const BADGE_ICON: Record<string, string> = {
+  'Perfect pour': ICON('<path d="M12 1.5l3.1 6.8 7.4.8-5.5 5 1.6 7.4L12 17.8l-6.6 3.7 1.6-7.4-5.5-5 7.4-.8z"/>'),
+  'Bank pour': ICON('<path d="M1 1h5v6.5H1zM1 9h5v6.5H1zM1 17h5v6H1z"/><path d="M19 20.5 9 12.5l7-5.6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="3.2 2"/><circle cx="20.2" cy="21" r="2.4"/><path d="M19.3 4.3 14.2 4.6 17.8 9.2z"/>'),
+  'Trick shot': ICON(RING(12, 12, 9) + RING(12, 12, 4.6) + '<circle cx="12" cy="12" r="1.7"/>'),
+  'Combo': ICON(RING(8.5, 12, 5.6) + RING(15.5, 12, 5.6)),
+  'No wasted pours': ICON('<path d="M4.5 2.5h15l-2.2 19H6.7z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M8.2 12.2l2.6 2.6 5-5.2" fill="none" stroke="currentColor" stroke-width="2.6"/>'),
+  'Double': ICON('<path d="M2 4h8.5l-1.3 17H3.3zM13.5 4H22l-1.3 17h-5.9z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M3.1 11h6.3l-.75 8.5H3.85zM14.6 11h6.3l-.75 8.5h-4.8z"/>'),
+  'Clean bar': ICON('<path d="M10 2l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z"/><path d="M18.5 14l1.1 3.4 3.4 1.1-3.4 1.1-1.1 3.4-1.1-3.4-3.4-1.1 3.4-1.1z"/>'),
+};
+function badgeIcon(name: string): string {
+  if (name === 'Peanuts for Pete') return `<img src="${ITEM('peanuts')}" alt="">`;
+  if (name === 'Cheat exposed') return `<img src="${ITEM('cards')}" alt="">`;
+  return BADGE_ICON[name] ?? ICON('<path d="M6 6h12v12H6z"/>');
+}
+/** Tonight's board, as the server last sent it (on Reddit only). */
+let lastBoard: Board | null = null;
+function showBoard(b: Board | null | undefined, improvedTo?: number) {
+  lastBoard = b ?? null;
+  // Someone not on tonight's board yet (logged out, or only tries with Show me how) still sees the top three.
+  const has = !!b && b.total > 0;
+  const placed = has && b!.place !== undefined;
+  $('r-rank').hidden = !placed;
+  $('r-pct').hidden = !placed || (b!.total < 2);
+  $('r-boardlist').hidden = !has;
+  if (!has) { fitCard(); return; }
+  if (placed) {
+    $('r-place').textContent = `#${b!.place} OF ${b!.total}`;
+    $('r-best').hidden = !(improvedTo !== undefined && b!.best === improvedTo);
+    $('r-pct').textContent = `Better than ${b!.better}% tonight`;
+  }
+  // Each row says where it sits (top three, or how far from you), so a short screen can drop the farthest first.
+  const row = (r: BoardRow, at: string) => `<li class="${r.me ? 'me' : ''}" ${at}><span>${r.place}</span><span>${r.me ? 'YOU' : r.name.replace(/[<>&]/g, '')}</span><span>${r.score}¢</span></li>`;
+  const gap = b!.around.length && b!.around[0].place > 4 ? '<li class="gap">· · ·</li>' : '';
+  $('r-boardlist').innerHTML = `<p class="r-board-title">SCOREBOARD · ${boardDate()}</p><ol>${b!.top.map((r, i) => row(r, `data-top="${i + 1}"`)).join('')}${gap}${b!.around.map((r) => row(r, `data-d="${Math.abs(r.place - b!.place!)}"`)).join('')}</ol>`;
+  fitCard();
+}
+
+/** Counts result cards, so a board that arrives after the card moved on is dropped. */
+let boardToken = 0;
+/** The board's place while it loads: the title, your place chip and empty rows the size of a full board. */
+function showBoardLoading() {
+  $('r-rank').hidden = false;
+  $('r-place').textContent = '#… OF …';
+  $('r-best').hidden = true;
+  $('r-pct').hidden = true;
+  // Tagged like real rows, so a short screen trims them the same way (fitCard).
+  const empty = (at: string) => `<li ${at}><span>&nbsp;</span><span></span><span></span></li>`;
+  const rows = [1, 2, 3].map((i) => empty(`data-top="${i}"`)).join('') + '<li class="gap">· · ·</li>' + [2, 1, 0, 1, 2].map((d) => empty(`data-d="${d}"`)).join('');
+  $('r-boardlist').innerHTML = `<p class="r-board-title">SCOREBOARD · ${boardDate()}</p><ol class="loading">${rows}</ol>`;
+  $('r-boardlist').hidden = false;
+  fitCard();
+}
+
+/** Tonight's date for the board title, like "DEC 2" (daily nights carry it in their id). */
+function boardDate(): string {
+  const m = /^daily-(\d{4}-\d{2}-\d{2})$/.exec(sim.level.id);
+  const d = m ? new Date(`${m[1]}T00:00:00Z`) : new Date();
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).toUpperCase();
+}
+
+/** The card never scrolls: if it is taller than the screen it tightens, then drops board rows, farthest from you first. */
+const FIT_STEPS = ['fit-1', 'fit-2', 'fit-3', 'fit-4'];
+function fitCard() {
+  const card = $('r-card');
+  card.classList.toggle('has-board', !$('r-boardlist').hidden);
+  card.classList.remove(...FIT_STEPS);
+  if ($('result').hidden) return;
+  for (const step of FIT_STEPS) {
+    if (card.scrollHeight <= card.clientHeight + 1) return;
+    card.classList.add(step);
+  }
+}
+
+/** The score counts up on the card (a Balatro-style count). */
+let scoreCount = 0;
+function countScore(target: number) {
+  cancelAnimationFrame(scoreCount);
+  const el = $('r-score');
+  if (reduceMotion.matches) { el.textContent = `${target}¢`; return; }
+  const t0 = performance.now();
+  const step = (t: number) => {
+    const k = Math.min(1, (t - t0) / 900);
+    el.textContent = `${Math.round(target * (1 - (1 - k) ** 3))}¢`;
+    if (k < 1) scoreCount = requestAnimationFrame(step);
+  };
+  scoreCount = requestAnimationFrame(step);
 }
 
 function showResult() {
+  $('skip').hidden = true;
   const L = sim.level;
-  $('r-night').textContent = `NIGHT ${L.night} · ${L.title.toUpperCase()}`;
-  const used = sim.shots.length;
   const watchingSolution = mode === 'replay' && replayKind === 'SOLUTION';
-  if (watchingSolution) {
-    $('r-title').textContent = "That's one way";
-    $('r-sub').textContent = 'Your turn. This night is now marked "Used help".';
-  } else if (sim.status === 'won' && sim.left.size) {
-    $('r-title').textContent = 'Everyone else served';
-    $('r-sub').textContent = `The sheriff walked out after you touched his hat, and took his tip with him. ${sim.tips}c in tips.`;
-  } else if (sim.status === 'won') {
-    $('r-title').textContent = 'Everyone served';
-    $('r-sub').textContent = `${used} of ${L.pours} pours used · ${sim.tips}c in tips. The Copper Spur is happy tonight.`;
-  } else if (sim.status === 'failed') {
-    $('r-title').textContent = 'Sheriff not amused';
-    $('r-sub').textContent = sim.failReason;
-  } else {
-    const left = L.orders.length - sim.servedCount;
-    $('r-title').textContent = 'Closing time';
-    $('r-sub').textContent = `Out of pours with ${left} ${left === 1 ? 'customer' : 'customers'} still waiting.`;
-  }
-  const badges = $('r-badges');
-  badges.innerHTML = '';
-  for (const b of sim.badges) {
-    const li = document.createElement('li');
-    li.textContent = b;
-    badges.appendChild(li);
-  }
-  if (!watchingSolution) {
-    const t = currentTry(L.id);
-    const li = document.createElement('li');
-    li.textContent = triesText(t, sim.status === 'won');
-    li.className = t === 1 && sim.status === 'won' ? 'first-try' : 'tries';
-    badges.prepend(li);
-    if (sim.status === 'won' && !night(L.id).solvedOnTry) { night(L.id).solvedOnTry = t; saveProgress(); }
-  }
-  if (helpUsed.has(L.id)) {
-    const li = document.createElement('li');
-    li.textContent = 'Used help';
-    li.className = 'used-help';
-    badges.appendChild(li);
-  }
-  // Stuck? Offer the proven solution, but only after a real attempt that didn't finish.
+  const score = nightScore(sim);
+  $('r-night').textContent = `NIGHT ${L.night} · ${L.title.toUpperCase()}`;
+  countScore(score);
+  // One short line under the score: how many you served, and the bonus for serving everyone
+  // (not when the sheriff walked out: then not everyone was served).
+  const servedAll = servedEveryone(sim);
+  $('r-line').textContent = watchingSolution ? 'One way to serve everyone' : servedAll ? `Everyone served · +${FINISH_BONUS}¢` : sim.status === 'won' ? 'Everyone else served' : `${sim.servedCount} of ${L.orders.length} served`;
+  // J1: the try count only on a win, as a trophy.
+  const t = currentTry(L.id);
+  $('r-trophy').hidden = !(servedAll && !watchingSolution);
+  $('r-trophy').textContent = `${trophyText(t)} ★`;
+  if (servedAll && !watchingSolution && !night(L.id).solvedOnTry) { night(L.id).solvedOnTry = t; saveProgress(); }
+  // Badges as icons.
+  const names = [...sim.badges].filter((b) => b !== 'Sheriff walked out');
+  $('r-badges').innerHTML = names.map((n) => `<li title="${n}" aria-label="${n}">${badgeIcon(n)}</li>`).join('')
+    + (helpUsed.has(L.id) ? '<li class="used-help" title="Used help" aria-label="Used help">?</li>' : '');
   $('r-help').hidden = !(mode === 'play' && sim.status !== 'won' && SOLUTIONS[L.id]);
-  $('r-share').hidden = watchingSolution;
-  $('r-copy').hidden = watchingSolution;
+  $('r-next').hidden = !SHOW_PRACTICE || levelIndex >= NIGHTS.length - 1;
   $('r-replay').hidden = watchingSolution;
-  $('r-share').textContent = shareText();
-  $('r-next').hidden = levelIndex >= NIGHTS.length - 1;
-  $('r-copy').textContent = 'Copy result';
-  const failed = sim.status !== 'won' && !watchingSolution;
+  // Copy link to your game: the whole try of tonight's night, after a replay of it too (playtest:
+  // "share the whole game I played, not just the one that had a bonus").
+  const canShare = isDaily() && !watchingSolution && !shotStage && sim.shots.length > 0 && (onReddit() || import.meta.env.DEV);
+  $('r-shot').hidden = !canShare;
+  $('r-shot-label').textContent = COPY_LABEL;
+  $<HTMLButtonElement>('r-shot').disabled = false;
+  $('r-shotlink').hidden = true;
+  $('r-shotpost').textContent = 'Post it in the comments';
+  $<HTMLButtonElement>('r-shotpost').disabled = false;
+  shotLink = null;
+  $('r-share').hidden = watchingSolution;
+  $('r-share-label').textContent = 'Share';
+  $<HTMLButtonElement>('r-share').disabled = false;
   const counts = mode === 'play' && isDaily();
-  $('r-post').hidden = !(counts && onReddit());
-  $('r-post').textContent = 'Share in comments';
-  $('r-stats').hidden = true;
+  // On Reddit the board is on its way: its place on the card is kept from the start, so the card
+  // doesn't jump wider when it arrives (playtest). A board that never comes takes its place away.
+  const token = ++boardToken;
+  const arrived = (b: Board | null | undefined, improvedTo?: number) => { if (token === boardToken && !$('result').hidden) showBoard(b, improvedTo); };
+  // After a replay of tonight's night the board stays too, so the card keeps its shape.
+  const wantsBoard = isDaily() && onReddit() && !watchingSolution;
+  if (wantsBoard) showBoardLoading(); else showBoard(null);
   const tryKey = `${L.id}:${currentTry(L.id)}`;
   if (counts && reportedTry !== tryKey) {
     reportedTry = tryKey;
-    journey.end(sim.status === 'won', sim.tips);
-    // Still recorded on the server (players, clears, streaks); just not shown on the card.
-    void reportResult({ tries: currentTry(L.id), won: sim.status === 'won', pours: sim.shots.length, tips: sim.tips, help: helpUsed.has(L.id) });
-  }
-  $('result').querySelector('.card')!.classList.toggle('failed', failed);
-  $('r-retry').classList.toggle('primary', failed);
-  $('r-copy').classList.toggle('primary', !failed);
+    journey.end(servedAll, score);
+    // The server replays the pours, keeps your best try and answers with tonight's board.
+    void reportResult({ tries: currentTry(L.id), won: servedAll, pours: sim.shots.length, tips: sim.tips, help: helpUsed.has(L.id), shots: sim.shots })
+      .then((st) => arrived(st?.board, st?.score));
+  } else if (wantsBoard) void fetchBoard().then((b) => arrived(b));
   $('result').hidden = false;
-  if (failed) $('r-retry').focus({ preventScroll: true });
+  fitCard();
+  $('r-retry').focus({ preventScroll: true });
 }
 
-$('r-copy').onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(shareText());
-    $('r-copy').textContent = 'Copied';
-  } catch {
-    $('r-copy').textContent = 'Copy failed';
+// Share: on Reddit it posts your spoiler-free line as a comment; elsewhere it copies it.
+$('r-share').onclick = async () => {
+  const btn = $<HTMLButtonElement>('r-share'), label = $('r-share-label');
+  if (onReddit() && isDaily()) {
+    btn.disabled = true; label.textContent = 'Sharing…';
+    const ok = await shareResult(shareText());
+    if (ok) journey.share();
+    label.textContent = ok ? 'Shared ✓' : 'Try again';
+    btn.disabled = ok;
+    return;
   }
-};
-$('r-post').onclick = async () => {
-  const btn = $<HTMLButtonElement>('r-post');
-  btn.disabled = true;
-  btn.textContent = 'Sharing…';
-  const ok = await shareResult(shareText());
-  if (ok) journey.share();
-  btn.textContent = ok ? 'Shared ✓' : 'Couldn’t share, try again';
-  btn.disabled = ok;
+  try { await navigator.clipboard.writeText(shareText()); label.textContent = 'Copied ✓'; } catch { label.textContent = 'Copy failed'; }
 };
 $('r-retry').onclick = () => loadLevel(levelIndex);
-// Start the night over at any point, not only from the results card.
-$('retry-btn').onclick = () => loadLevel(levelIndex);
+
+// ---------------- Shared games: a link that replays your night, then lets others play it ----------------
+/** The moment as words: 'trick shot', 'perfect pour'. Upper-cased where the game shouts. */
+const wordName = (w: string) => (w === 'PERFECT!' ? 'PERFECT POUR' : w.replace('!', ''));
+const nightIndexFor = (date: string) => NIGHTS.findIndex((n) => n.id === `daily-${date}`);
+const COPY_LABEL = 'Copy link to your game!';
+
+/** The link to the game on the result card, once made (another tap copies the same link). */
+let shotLink: { id: string; url: string } | null = null;
+let shotLabelTimer = 0;
+
+/** Makes the game's link: the server replays the pours, keeps them and builds a link to this post carrying the id. */
+async function makeShotLink(): Promise<{ id: string; url: string } | null> {
+  const shots = [...sim.shots];
+  if (onReddit()) {
+    const r = await shareShot(shots);
+    return r?.url ? { id: r.id, url: r.url } : null;
+  }
+  // Development, outside Reddit: the game rides in the page's address instead.
+  const best = bestMoment(sim.level, shots);
+  const local: SharedShot = {
+    id: 'local', date: sim.level.id.replace(/^daily-/, ''), by: 'you', shots,
+    pour: best?.pour ?? -1, word: best?.moment.word ?? '', owner: best?.moment.owner ?? '',
+    score: nightScore(sim), served: sim.servedCount, orders: sim.level.orders.length, tried: 0, made: 0,
+  };
+  return { id: 'local', url: `${location.origin}${location.pathname}?shot=${encodeURIComponent(btoa(JSON.stringify(local)))}` };
+}
+/** Copies text; the last resort is a hidden text box and the browser's copy command. */
+async function copyText(t: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(t); return true; } catch { /* blocked: try the old way */ }
+  const ta = document.createElement('textarea');
+  ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+
+// "Copy link to your game!": one tap copies the link (playtest: no text box, no extra copy button).
+$('r-shot').onclick = async () => {
+  if (!sim.shots.length) return;
+  const btn = $<HTMLButtonElement>('r-shot'), label = $('r-shot-label');
+  clearTimeout(shotLabelTimer);
+  let copied: boolean;
+  if (shotLink) copied = await copyText(shotLink.url);
+  else {
+    btn.disabled = true; label.textContent = 'Getting the link…';
+    const pending = makeShotLink();
+    // The copy starts inside the tap, so it keeps the tap's permission while the link is made.
+    let viaItem: Promise<boolean> | null = null;
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const blob = pending.then((l) => { if (!l) throw new Error('no link'); return new Blob([l.url], { type: 'text/plain' }); });
+        viaItem = navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]).then(() => true, () => false);
+      }
+    } catch { viaItem = null; }
+    const link = await pending;
+    btn.disabled = false;
+    if (!link) { label.textContent = 'Try again'; return; }
+    shotLink = link;
+    copied = (viaItem && (await viaItem)) || (await copyText(link.url));
+  }
+  label.textContent = copied ? 'Link copied ✓' : 'Tap again to copy';
+  if (copied) {
+    $('r-shotlink').hidden = !onReddit();
+    fitCard();
+    shotLabelTimer = window.setTimeout(() => { label.textContent = COPY_LABEL; }, 2500);
+  }
+};
+$('r-shotpost').onclick = async () => {
+  if (!shotLink) return;
+  const b = $<HTMLButtonElement>('r-shotpost');
+  b.disabled = true; b.textContent = 'Posting…';
+  const ok = await postShotComment(shotLink.id);
+  b.textContent = ok ? 'Posted in the comments ✓' : 'Try again';
+  b.disabled = ok;
+};
+
+/** Plays pours at once (no show), so the bar stands exactly as it did after them. */
+function fastForward(prefix: Shot[]) {
+  for (const s of prefix) {
+    if (sim.status !== 'aiming') break;
+    sim.playShot({ ...s, tick: Math.max(s.tick, sim.tick) });
+  }
+  sim.events = [];
+  renderer.reset();
+  lastStatus = sim.status;
+  updateHud();
+}
+/** The shared game's best shot, if it had one worth trying. */
+const bestShot = (s: SharedShot) => (s.pour >= 0 && s.word && s.owner ? { what: wordName(s.word).toLowerCase(), who: NPCS[s.owner].short, word: s.word, owner: s.owner } : null);
+/** Watch the shared game: the whole night, each pour's aim and pull shown, big moments with their show. */
+function watchShot() {
+  const s = shared, i = s ? nightIndexFor(s.date) : -1;
+  if (!s || i < 0) return;
+  replayShots = s.shots;
+  loadLevel(i, true);
+  shotStage = 'watch';
+  setHint(Number.isFinite(s.score) ? `${s.by}'s night · ${s.score}¢` : `${s.by}'s night`);
+}
+/** Try their best shot: the same bar as just before it, one pour. */
+function tryShot() {
+  const s = shared, i = s ? nightIndexFor(s.date) : -1, b = s && bestShot(s);
+  if (!s || !b || i < 0) return;
+  loadLevel(i);
+  shotStage = 'try';
+  closeIntro(true);
+  hideCards();
+  fastForward(s.shots.slice(0, s.pour));
+  setHint(`Your turn: a ${b.what} for ${b.who}`);
+}
+function playSharedNight() {
+  const i = shared ? nightIndexFor(shared.date) : 0;
+  loadLevel(Math.max(0, i));
+}
+function showShotStats() {
+  const s = shared, el = $('s-stats'), b = s && bestShot(s);
+  if (!s || !b) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = s.tried ? `${s.tried} tried their ${b.what} · ${s.made} made it` : `Their best shot: a ${b.what} for ${b.who}`;
+}
+/** The card after the replay (their score, play the night or try their best shot), or after your try at the shot. */
+function showShotCard(result: 'watched' | 'made' | 'missed') {
+  const s = shared;
+  if (!s) return;
+  const L = sim.level, b = bestShot(s);
+  $('skip').hidden = true;
+  $('s-night').textContent = `NIGHT ${L.night} · ${L.title.toUpperCase()}`;
+  const title = $('s-title');
+  title.className = `s-stamp${result === 'made' ? ' made' : result === 'missed' ? ' missed' : ''}`;
+  const served = Number.isFinite(s.served) ? (s.served === s.orders ? 'everyone served' : `${s.served} of ${s.orders} served`) : '';
+  title.textContent = result === 'made' ? 'YOU MADE IT!' : result === 'missed' ? 'NOT QUITE' : Number.isFinite(s.score) ? `${s.score}¢` : 'REPLAY';
+  $('s-line').textContent = result === 'watched' ? [s.by, served].filter(Boolean).join(' · ')
+    : result === 'made' ? `A ${b?.what} for ${b?.who}, just like ${s.by}.`
+    : `It takes a ${b?.what} for ${b?.who}. Same bar, try again.`;
+  showShotStats();
+  const tryLabel = b ? `Try their ${b.what}` : '';
+  const buttons: [string, () => void][] = result === 'made'
+    ? [['Play the night', playSharedNight], ['Try again', tryShot], ['Watch again', watchShot]]
+    : result === 'missed'
+      ? [['Try again', tryShot], ['Watch again', watchShot], ['Play the night', playSharedNight]]
+      : b ? [['Play the night', playSharedNight], [tryLabel, tryShot], ['Watch again', watchShot]]
+        : [['Play the night', playSharedNight], ['Watch again', watchShot], ['', () => {}]];
+  (['s-main', 's-second', 's-third'] as const).forEach((id, k) => {
+    $(id).textContent = buttons[k][0];
+    $(id).onclick = buttons[k][1];
+    $(id).hidden = !buttons[k][0];
+  });
+  $('shotcard').hidden = false;
+  $('s-main').focus({ preventScroll: true });
+}
+/** Opened from a shared game's link: load it and play it. */
+async function openSharedShot(reddit: Promise<boolean>) {
+  let s: SharedShot | null = null;
+  const id = sharedShotId();
+  if (id) { await reddit; s = await fetchShot(id); }
+  else if (import.meta.env.DEV) {
+    const raw = new URLSearchParams(location.search).get('shot');
+    if (raw) try { s = JSON.parse(atob(raw)) as SharedShot; } catch { s = null; }
+  }
+  if (!s || nightIndexFor(s.date) < 0 || sim.shots.length > 0) return;
+  // Numbers the server couldn't fill come back as null.
+  s.score = s.score ?? NaN; s.served = s.served ?? NaN; s.orders = s.orders ?? NaN;
+  shared = s;
+  watchShot();
+}
+// Menu > Start over: at any point, not only from the results card.
+$('retry-btn').onclick = () => { setMenu(false); loadLevel(levelIndex); };
 $('r-help').onclick = () => {
   const id = NIGHTS[levelIndex].id;
   markHelpUsed(id);
@@ -1143,6 +1442,27 @@ $('r-help').onclick = () => {
   loadLevel(levelIndex, true, 'SOLUTION');
 };
 $('r-next').onclick = () => loadLevel(Math.min(NIGHTS.length - 1, levelIndex + 1));
+// Skip: play the rest of a replay or lesson at once (the same pours give the same night) and show the card.
+$('skip').onclick = () => {
+  if (mode !== 'replay') return;
+  lesson = null; aim = null; hideCoach();
+  let guard = 0;
+  while ((sim.status === 'aiming' || sim.status === 'rolling') && guard++ < 400000) {
+    if (sim.status === 'aiming') {
+      const next = replayShots[sim.shots.length];
+      if (!next) break;
+      if (sim.tick >= next.tick) sim.fire(next.angle, next.power, next.spin);
+    }
+    sim.step();
+    sim.events = [];
+  }
+  renderer.reset();
+  lastStatus = sim.status;
+  clearTimeout(resultTimer);
+  updateHud();
+  $('hint').classList.add('fade');
+  if (shotStage === 'watch') showShotCard('watched'); else showResult();
+};
 $('r-replay').onclick = () => {
   replayShots = [...recorded];
   loadLevel(levelIndex, true, 'REPLAY');
@@ -1156,7 +1476,7 @@ const EVENT_SFX: Partial<Record<SimEvent['t'], SfxId>> = {
 /** Phone vibration for what happens on the bar (ms, or buzz-pause-buzz patterns). Play only. */
 const EVENT_BUZZ: Partial<Record<SimEvent['t'], number | number[]>> = {
   contact: 10, bank: 10, thud: 16, tip: 35, smash: 60, warn: [40, 60, 40], leave: 120,
-  bonus: [15, 30, 15], combo: [30, 40, 30, 40, 60],
+  bonus: [15, 30, 15], combo: [30, 40, 30, 40, 60], double: [25, 40, 25, 40, 40],
 };
 function playEvent(ev: SimEvent) {
   if (mode === 'play') {
@@ -1165,44 +1485,204 @@ function playEvent(ev: SimEvent) {
   }
   if (ev.t === 'served') sfx(ev.trick ? 'trick' : ev.quality === 3 ? 'perfect' : 'serve');
   else if (ev.t === 'bonus') sfx(ev.kind === 'peanuts' ? 'peanuts' : 'cards');
-  else if (ev.t === 'combo') sfx('trick');
+  else if (ev.t === 'combo' || ev.t === 'double') sfx('trick');
   else { const id = EVENT_SFX[ev.t]; if (id) sfx(id); }
 }
+// ---------------- The feedback ladder (Phase 2): loud wins, quiet misses ----------------
+// Each event gets exactly one show, never two cut-ins at once:
+//   a serve: coins fly to the tips (G4) · perfect, trick shot, bonus, combo: the gold slam (G1)
+//   the night's last serve: last call (G3) · a near miss: "SO CLOSE!" (H4) · a wide miss: nothing
+//   the night is over: the group photo (I2), then the result card.
+/** What the pour in flight has earned, for one show when it ends. */
+let pourShow: { tipsBefore: number; perfect: boolean; trick: boolean; bonus: '' | 'peanuts' | 'cards'; combo: boolean; double: boolean; owner: NpcId | null; x: number; y: number } | null = null;
+/** Wall-clock time until which the bar freezes after a big hit (hit-stop: the sim pauses, it never skips). */
+let hitStopUntil = 0;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+// G4: coins fly from the served glass to the tips on the tap's head; the total counts up as they land.
+let tipsShown = 0, coinsInFlight = 0, tipsCount = 0;
+const COIN_SVG = '<svg viewBox="0 0 7 7" shape-rendering="crispEdges"><rect x="2" y="0" width="3" height="7" fill="#1a0f0a"/><rect x="0" y="2" width="7" height="3" fill="#1a0f0a"/><rect x="1" y="1" width="5" height="5" fill="#1a0f0a"/><rect x="2" y="1" width="3" height="5" fill="#f2b53a"/><rect x="1" y="2" width="5" height="3" fill="#f2b53a"/><rect x="2" y="2" width="1" height="1" fill="#fff4c0"/><rect x="4" y="2" width="1" height="3" fill="#c98a1a"/></svg>';
+function setTips(n: number, punch = false) {
+  tipsShown = n;
+  $('tips').textContent = `${n}¢`;
+  if (punch) { const t = $('tips'); t.classList.remove('punch'); void t.offsetWidth; t.classList.add('punch'); }
+}
+function countTipsTo(target: number) {
+  cancelAnimationFrame(tipsCount);
+  const from = tipsShown, t0 = performance.now();
+  const step = (t: number) => {
+    const k = Math.min(1, (t - t0) / 320);
+    setTips(Math.round(from + (target - from) * k), k >= 1);
+    if (k < 1) tipsCount = requestAnimationFrame(step);
+  };
+  tipsCount = requestAnimationFrame(step);
+}
+function spawnCoins(wx: number, wy: number, amount: number) {
+  if (mode !== 'play' || amount <= 0) return;
+  if (reduceMotion.matches) { countTipsTo(sim.tips); return; }
+  const b = board.getBoundingClientRect(), p = toScreen(wx, wy), to = $('tips').getBoundingClientRect();
+  const x0 = b.left + p.x, y0 = b.top + p.y, x1 = to.left + to.width / 2, y1 = to.top + to.height / 2;
+  const n = Math.max(2, Math.min(6, Math.round(amount / 10)));
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('span');
+    c.className = 'coin';
+    c.innerHTML = COIN_SVG;
+    c.style.left = `${x0 + (i - n / 2) * 4}px`; c.style.top = `${y0}px`;
+    document.body.appendChild(c);
+    coinsInFlight++;
+    const dx = x1 - x0, dy = y1 - y0;
+    const anim = c.animate([
+      { transform: 'translate(0, 0) scale(0.6)', opacity: 0 },
+      { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 70}px) scale(1.2)`, opacity: 1, offset: 0.45 },
+      { transform: `translate(${dx}px, ${dy}px) scale(0.8)`, opacity: 1 },
+    ], { duration: 620, delay: i * 70, easing: 'cubic-bezier(.35, 0, .65, 1)', fill: 'both' });
+    anim.onfinish = () => {
+      c.remove();
+      if (--coinsInFlight === 0) countTipsTo(sim.tips);
+    };
+  }
+}
+/** The moment a big hit lands: a short freeze, a white flash and a shake. */
+function bigHit() {
+  hitStopUntil = performance.now() + 80;
+  renderer.kick(6, 2);
+  if (reduceMotion.matches) return;
+  const f = $('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+}
+/** The word for a pour's best moment, or null when it was an ordinary serve or a miss. */
+function showWord(p: NonNullable<typeof pourShow>): string | null {
+  if (p.combo) return 'COMBO!';
+  if (p.trick) return 'TRICK SHOT!';
+  if (p.double) return 'DOUBLE!';
+  if (p.perfect) return 'PERFECT!';
+  if (p.bonus) return 'BONUS!';
+  return null;
+}
+/** G1: the customer slides in on a gold band and a stamp slams down. Under a second. */
+function slam(p: NonNullable<typeof pourShow>, word: string) {
+  hideReact();
+  const who: NpcId = p.owner ?? (p.bonus === 'cards' ? 'lavinia' : 'pete');
+  const mood = p.bonus === 'cards' && !p.owner ? 'surprised' : 'happy';
+  const plus = sim.tips - p.tipsBefore;
+  cutIn(who, mood, '', cutinEl, 1000, { word, plus: plus > 0 ? `+${plus}¢` : '' });
+}
+/** H4: one amber word by the ring, only for a real near miss (within a glass-width). */
+function soClose(o: { x: number; y: number; r: number }) {
+  const el = $('soclose'), p = toScreen(o.x, o.y - o.r - 4);
+  el.style.left = `${p.x}px`; el.style.top = `${p.y}px`;
+  el.hidden = false; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  clearTimeout(soCloseTimer);
+  soCloseTimer = window.setTimeout(() => { el.hidden = true; }, 1200);
+}
+let soCloseTimer = 0;
+/** G3 slow-mo: while the pour that can finish the night slides into the last open ring, the clock
+ * runs at a third (pacing only: the sim takes the same steps, so replays and server checks match). */
+function lastCallPace(): number {
+  if (mode !== 'play' || sim.status !== 'rolling') return 1;
+  const open = sim.orders.filter((o) => !o.served && !o.cancelled);
+  if (open.length !== 1) return 1;
+  const o = open[0];
+  const g = [...sim.glasses].reverse().find((x) => x.id.startsWith('pour-'));
+  if (!g?.body) return 1;
+  return Math.hypot(g.body.position.x - o.x, g.body.position.y - o.y) < o.r + 26 ? 0.35 : 1;
+}
+/** G3: the night's last serve. Zoom on the ring, darken around it, LAST CALL!, a rain of coins. */
+function lastCall(p: typeof pourShow, then: () => void) {
+  const x = p?.x ?? sim.level.start.x, y = p?.y ?? sim.level.start.y;
+  const word = p ? showWord(p) : null;
+  canvas.style.transformOrigin = `${(x / W) * 100}% ${(y / H) * 100}%`;
+  if (!reduceMotion.matches) canvas.classList.add('fever-zoom');
+  const c = canvas.getBoundingClientRect(), b = board.getBoundingClientRect();
+  const fever = $('fever');
+  fever.style.setProperty('--fx-at', `${c.left - b.left + (x / W) * c.width}px ${c.top - b.top + (y / H) * c.height}px`);
+  $('fever-sub').textContent = word && word !== 'BONUS!' ? word : '';
+  const rain = $('coin-rain');
+  rain.innerHTML = reduceMotion.matches ? '' : Array.from({ length: 14 }, (_, i) => `<i style="left:${4 + ((i * 37) % 92)}%;animation-delay:${(i * 0.09).toFixed(2)}s">${COIN_SVG}</i>`).join('');
+  fever.hidden = false;
+  sfx('win');
+  buzz([30, 40, 30, 40, 80]);
+  window.setTimeout(() => {
+    fever.hidden = true;
+    canvas.classList.remove('fever-zoom');
+    then();
+  }, 1900);
+}
+/** I2: everyone who ordered tonight in one picture: served customers cheer, the rest stand greyed out.
+ * Tap to skip; then the result card. */
+function groupPhoto(then: () => void) {
+  const owners = [...new Set(sim.orders.map((o) => o.owner))];
+  const served = (id: NpcId) => !sim.left.has(id) && sim.orders.filter((o) => o.owner === id).every((o) => o.served);
+  const pic = (id: NpcId, cheer: boolean) => (cheer ? PORTRAITS[`${id}-happy`] ?? PORTRAITS[`${id}-sly`] : PORTRAITS[`${id}-angry`]) ?? PORTRAITS[`${id}-any`];
+  // Cheering customers in the middle, the ones still waiting at the edges.
+  const sorted = [...owners].sort((p, q) => Number(served(q)) - Number(served(p)));
+  const row = sorted.length > 2 ? [sorted[1], sorted[0], ...sorted.slice(2)] : sorted;
+  $('photo-pic').innerHTML = row.map((id, i) => {
+    const src = pic(id, served(id));
+    // Portraits face right; the ones right of centre turn to face the middle.
+    return src ? `<img src="${src}" alt="" class="${served(id) ? 'cheer' : 'waiting'}" style="${row.length > 1 && i > (row.length - 1) / 2 ? 'transform:scaleX(-1)' : ''}">` : '';
+  }).join('');
+  $('photo-pic').style.setProperty('--n', String(Math.max(2, row.length)));
+  const n = owners.filter(served).length;
+  $('photo-cap').textContent = `NIGHT ${sim.level.night} · ${n === owners.length ? 'EVERYONE SERVED' : `${n} OF ${owners.length} SERVED`}`;
+  const el = $('photo');
+  el.hidden = false;
+  let done = false;
+  const finish = () => { if (done) return; done = true; clearTimeout(t); el.hidden = true; el.onclick = null; then(); };
+  el.onclick = finish;
+  const t = window.setTimeout(finish, 2300);
+}
+
 function onStatusChange(prev: Status) {
+  // A pour started by any route (tap, mouse, keys, a lesson): the one-time cards go.
+  if (prev === 'aiming' && shownCards.length) hideCards(mode === 'play');
+  if (prev === 'aiming' && sim.status === 'rolling') {
+    pourShow = { tipsBefore: sim.tips, perfect: false, trick: false, bonus: '', combo: false, double: false, owner: null, x: 0, y: 0 };
+  }
+  const p = pourShow;
+  if (prev === 'rolling') pourShow = null;
+  if (prev === 'rolling' && shotStage) {
+    const word = p && showWord(p);
+    if (p && word) slam(p, word);
+    // Watching a shared game: the night goes on until its last pour.
+    if (shotStage === 'watch' && sim.status === 'aiming' && shared && sim.shots.length < shared.shots.length) return;
+    let result: 'watched' | 'made' | 'missed' = 'watched';
+    if (shotStage === 'try' && shared && shared.word && shared.owner) {
+      const s = shared, attempt = sim.shots[sim.shots.length - 1];
+      result = madeShot(sim.level, s.shots, s.pour, { word: s.word as MomentWord, owner: s.owner as NpcId }, attempt) ? 'made' : 'missed';
+      // The server replays it too, and counts who tried and who made it.
+      void reportAttempt(s.id, attempt).then((r) => {
+        if (!r || shared !== s) return;
+        s.tried = r.tried; s.made = r.madeBy;
+        if (!$('shotcard').hidden) showShotStats();
+      });
+    }
+    clearTimeout(resultTimer);
+    resultTimer = window.setTimeout(() => showShotCard(result), word ? 1200 : 600);
+    return;
+  }
   if (prev === 'rolling' && sim.status === 'aiming' && mode === 'play') {
-    const lastResult = sim.pourResults[sim.pourResults.length - 1];
-    const next = sim.orders[sim.nextOrder];
-    const who = next ? `${NPCS[next.owner].short}'s ${next.drink}` : '';
-    const close = lastResult === 'miss' ? nearMiss() : null;
-    const pourGlass = [...sim.glasses].reverse().find((g) => g.id.startsWith('pour-'));
-    const missed = pourGlass ? sim.orders[pourGlass.order] : undefined;
-    if (lastResult === 'miss' && missed && !missed.served) reactPop(missed.owner, 'angry');
-    if (close) setHint(`So close! ${close} That glass stays on the bar now. Try ${who} again.`);
-    else if (lastResult === 'miss') setHint(`Missed the spot. That glass stays on the bar now. Try ${who} again.`);
-    else if (lastResult === 'spill' || lastResult === 'smash') setHint(`Spilled. Watch out for the puddle. Pour ${who} again.`);
-    else setHint(`Next up: ${who}.`);
+    // A pour ended and the night goes on: one show for its best moment, or for a near miss.
+    const word = p && showWord(p);
+    if (p && word) slam(p, word);
+    else if (sim.pourResults[sim.pourResults.length - 1] === 'miss' && nearMiss()) {
+      const g = [...sim.glasses].reverse().find((x) => x.id.startsWith('pour-'));
+      const o = g && g.order >= 0 ? sim.orders[g.order] : null;
+      if (o) soClose(o);
+    }
   }
   if (sim.status === 'won' || sim.status === 'failed' || sim.status === 'out') {
-    if (mode === 'play') sfx(sim.status === 'won' ? 'win' : 'lose');
     if (sim.status === 'failed') renderer.setMood('sheriff', 'angry');
-    if (mode === 'replay') setHint('Replay finished.');
-    const winner = sim.status === 'won' && mode === 'play' && lastServed && !sim.left.has(lastServed) ? lastServed : null;
-    if (winner) cutIn(winner, 'sly', SLY_LINES[winner] ?? 'Not bad, kid.');
-    // Out of bottles with someone still waiting: the customer you couldn't serve gets the last word.
-    const waiting = sim.status === 'out' && mode === 'play' ? sim.orders.find(o => !o.served && !o.cancelled && !sim.left.has(o.owner)) : undefined;
-    // If the last pour still served someone: their happy cut-in first, then the angry one of
-    // the customer still waiting slides in just below it, and both stay up together.
-    const last = sim.pourResults[sim.pourResults.length - 1];
-    const happy = waiting && lastServed && (last === 'served' || last === 'perfect' || last === 'trick') ? lastServed : null;
-    const angryAt = happy ? 900 : 0;
-    if (happy) { hideReact(); cutIn(happy, 'happy', NPCS[happy].lines.served, cutinEl, angryAt + 2600); }
-    if (waiting) {
-      const w = waiting;
-      const angry = () => cutIn(w.owner, 'angry', DRY_LINES[w.owner] ?? 'Still waitin\' on my drink!', happy ? cutinLow : cutinEl, 2600);
-      if (angryAt) window.setTimeout(() => { if (sim.status === 'out') angry(); }, angryAt);
-      else angry();
+    if (mode === 'replay') {
+      setHint('Replay finished.');
+      resultTimer = window.setTimeout(showResult, 1200);
+      return;
     }
-    resultTimer = window.setTimeout(showResult, angryAt + (winner || waiting ? 2000 : 1200));
+    if (sim.status === 'won') { lastCall(p, () => groupPhoto(showResult)); return; }
+    sfx('lose');
+    // Out of pours (or the sheriff left): the last pour's slam first if it earned one, then the photo.
+    const word = p && showWord(p);
+    if (p && word) slam(p, word);
+    resultTimer = window.setTimeout(() => groupPhoto(showResult), word ? 1100 : 500);
   }
 }
 
@@ -1221,12 +1701,11 @@ function strengthWord(p: number) {
 }
 function showCoach(i: number, total: number, shot: Shot) {
   const o = sim.orders[sim.nextOrder] ?? sim.orders[i];
-  const spinText = shot.spin === 0 ? 'None' : `${shot.spin < 0 ? 'Left' : 'Right'} ${Math.round(Math.abs(shot.spin) * 100)}%`;
+  // (No spin row: spin left the game, and the rebuilt solutions never use it.)
   $('coach').innerHTML = `<p class="coach-step">POUR ${i + 1} OF ${total} · ${NPCS[o.owner].short.toUpperCase()}'S ${o.drink.toUpperCase()}</p>
     <dl class="coach-rows">
       <div><dt>AIM</dt><dd>Follow the dotted line</dd></div>
       <div><dt>PULL</dt><dd>${Math.round(shot.power * 100)}% (${strengthWord(shot.power)})</dd></div>
-      <div><dt>SPIN</dt><dd>${spinText}</dd></div>
     </dl>${sim.level.arm ? '<p class="coach-tip">Wait for Pete\'s arm to pull back before you let go.</p>' : ''}`;
   $('coach').hidden = false;
   $('hint').classList.add('fade');
@@ -1247,9 +1726,11 @@ function frame(now: number) {
   if (lesson) {
     const shot = replayShots[lesson.shot];
     const t = now - lesson.started;
-    aim = { angle: shot.angle, power: shot.power * Math.min(1, t / LESSON_PULL_MS), spin: shot.spin };
+    // A replay shows each pour's aim and pull quicker than a lesson.
+    const pullMs = replayKind === 'SOLUTION' ? LESSON_PULL_MS : 650, holdMs = replayKind === 'SOLUTION' ? LESSON_HOLD_MS : 350;
+    aim = { angle: shot.angle, power: shot.power * Math.min(1, t / pullMs), spin: shot.spin };
     showPower(aim.power, false);
-    if (t >= LESSON_PULL_MS + LESSON_HOLD_MS) {
+    if (t >= pullMs + holdMs) {
       aim = null;
       hideCoach();
       lesson = null;
@@ -1258,28 +1739,30 @@ function frame(now: number) {
       slowSteps = SLOW_STEPS;
       updateHud();
     }
-    renderer.draw(sim, aim, 'SOLUTION', 0);
+    renderer.draw(sim, aim, replayKind, 0);
     requestAnimationFrame(frame);
     return;
   }
-  acc += dt;
+  // Hit-stop: after a big hit the bar holds still for a moment (the sim pauses; it never skips).
+  if (now < hitStopUntil) {
+    renderer.draw(sim, aim, mode === 'replay' ? replayKind : false, 0);
+    requestAnimationFrame(frame);
+    return;
+  }
+  acc += dt * lastCallPace();
   let steps = 0;
   const fast = mode === 'replay' && sim.status === 'aiming' && !lesson;
   while ((acc >= STEP_MS || fast) && steps < (fast ? 40 : 6)) {
     if (mode === 'replay' && sim.status === 'aiming') {
       const next = replayShots[sim.shots.length];
       if (next && sim.tick >= next.tick) {
-        if (replayKind === 'SOLUTION') {
-          // Start the explanation for this pour; the bar waits until it's done.
-          lesson = { shot: sim.shots.length, started: now };
-          spin = next.spin;
-          drawPad();
-          showCoach(sim.shots.length, replayShots.length, next);
-          break;
-        }
-        sim.fire(next.angle, next.power, next.spin);
-        slowSteps = SLOW_STEPS;
-        updateHud();
+        // Before each pour the bar holds still while the aim line and the tap's pull are shown (a
+        // replay too, playtest: "replay is not showing the aim"); a lesson adds its instruction card.
+        lesson = { shot: sim.shots.length, started: now };
+        spin = next.spin;
+        drawPad();
+        if (replayKind === 'SOLUTION') showCoach(sim.shots.length, replayShots.length, next);
+        break;
       } else if (!next) break;
     }
     sim.step();
@@ -1294,13 +1777,25 @@ function frame(now: number) {
       // with a line is kept for the end of the night.
       if ((ev.t === 'leave' || ev.t === 'warn') && ev.npc === 'sheriff') reactPop('sheriff', 'angry');
       if (ev.t === 'warn' && ev.npc === 'sheriff') hud = true;
-      if (ev.t === 'served') reactPop(ev.owner, ev.trick ? 'surprised' : 'happy');
-      if (ev.t === 'bonus') reactPop(ev.kind === 'cards' ? 'lavinia' : 'pete', ev.kind === 'cards' ? 'surprised' : 'happy');
+      if (ev.t === 'served' && loud()) {
+        if (pourShow) { pourShow.owner = ev.owner; pourShow.x = ev.x; pourShow.y = ev.y; pourShow.perfect ||= ev.quality === 3; pourShow.trick ||= ev.trick; }
+        spawnCoins(ev.x, ev.y, ev.tip);
+        // An ordinary serve: the customer's small happy face. A perfect or a trick shot: the big hit
+        // now, and the gold slam when the pour ends.
+        if (ev.quality === 3 || ev.trick) bigHit(); else reactPop(ev.owner, 'happy');
+      }
+      if (ev.t === 'bonus' && loud()) { if (pourShow) pourShow.bonus = ev.kind; bigHit(); }
+      if (ev.t === 'combo' && loud()) { if (pourShow) pourShow.combo = true; spawnCoins(ev.x, ev.y, ev.tip); }
+      if (ev.t === 'double' && loud()) {
+        if (pourShow) { pourShow.double = true; pourShow.owner ??= ev.owner; pourShow.x ||= ev.x; pourShow.y ||= ev.y; }
+        spawnCoins(ev.x, ev.y, ev.tip);
+        bigHit();
+      }
       if (ev.t === 'slam' && !peteSlapShown && mode === 'play') { peteSlapShown = true; reactPop('pete', 'angry'); }
       // A customer's own drink knocked over (not the sheriff walking out, which has its own reaction).
       if ((ev.t === 'tip' || ev.t === 'smash') && ev.owner && !sim.left.has(ev.owner) && mode === 'play') reactPop(ev.owner, 'angry');
-      if (ev.t === 'served') { lastServed = ev.owner; if (mode === 'play' && isDaily()) journey.served(sim.servedCount, sim.level.orders.length); }
-      if (ev.t === 'tip' || ev.t === 'bonus' || ev.t === 'smash' || ev.t === 'served') hud = true;
+      if (ev.t === 'served') { lastServed = ev.owner; if (mode === 'play' && isDaily() && !shotStage) journey.served(sim.servedCount, sim.level.orders.length); }
+      if (ev.t === 'tip' || ev.t === 'bonus' || ev.t === 'smash' || ev.t === 'served' || ev.t === 'double') hud = true;
     }
     sim.events = [];
     if (hud) updateHud();
@@ -1320,6 +1815,8 @@ function frame(now: number) {
 (window as unknown as { __lastOrders: object }).__lastOrders = {
   sim: () => sim,
   aim: () => aimAngle,
+  // Development only: show a board or the card without Reddit (layout checks).
+  ...(import.meta.env.DEV ? { board: (b: Board) => showBoard(b), boardLoading: () => showBoardLoading(), result: () => showResult(), record: () => { recorded = [...sim.shots]; } } : {}),
   demo: () => demo && { shot: demo.i, fired: demo.fired, status: demo.sim.status, glasses: demo.sim.glasses?.map((g) => g.body ? [Math.round(g.body.position.x), Math.round(g.body.position.y), g.role] : null) },
 };
 
@@ -1327,10 +1824,11 @@ function frame(now: number) {
 loadLevel(0);
 fit();
 requestAnimationFrame(frame);
-void detectReddit();
+const redditReady = detectReddit();
 fetchNight(requestedDate()).then((n) => {
   NIGHTS.unshift(n.level);
   if (n.solution) SOLUTIONS[n.level.id] = n.solution;
   dailyLoaded = true;
   if (sim.shots.length === 0 && mode === 'play') loadLevel(0); else { levelIndex++; renderNights(); }
+  void openSharedShot(redditReady);
 });

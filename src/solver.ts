@@ -58,7 +58,7 @@ export function powerFor(d: number): number | null {
 
 function servesOrder(level: Level, prefix: Shot[], shot: Shot, orderIndex: number): boolean {
   const sim = replay(level, [...prefix, shot]);
-  if (sim.status === 'failed' || sim.left.size > 0) return false; // proven solutions keep everyone at the bar
+  if (sim.status === 'failed' || sim.left.size > 0 || sim.hatWarned) return false; // proven pours keep everyone at the bar and never touch the hat
   const last = sim.pourResults[sim.pourResults.length - 1];
   return (last === 'served' || last === 'perfect' || last === 'trick') && sim.orders[orderIndex].served && sim.servedCount >= orderIndex + 1;
 }
@@ -70,7 +70,8 @@ function* candidates(level: Level, orderIndex: number, tick: number): Generator<
   const c = level.counter;
   const angleOffsets = [0, -1, 1, -2, 2, -3, 3, -5, 5, -8, 8];
   const powerScales = [1, 0.97, 1.03, 0.94, 1.06, 0.9, 1.1, 0.85, 1.15, 1.25, 1.4, 1.6, 1.85];
-  const spins = [0, -0.5, 0.5, -1, 1];
+  // Spin left the game (F1): it served 1 order in the whole calendar that a straight pour couldn't.
+  const spins = [0];
 
   const aims: { x: number; y: number; scale: number }[] = [{ x: o.x, y: o.y, scale: 1 }];
   // One-rail bank shots: aim at the spot's mirror image behind each side rail.
@@ -94,7 +95,7 @@ function* candidates(level: Level, orderIndex: number, tick: number): Generator<
   // Last resort: a coarse sweep of everything.
   for (let a = -165; a <= -15; a += 1.25) {
     for (let p = 0.2; p <= 1.0001; p += 0.025) {
-      for (const spin of [0, -1, 1]) yield { tick, angle: a * DEG, power: Math.min(1, p), spin };
+      yield { tick, angle: a * DEG, power: Math.min(1, p), spin: 0 };
     }
   }
 }
@@ -172,7 +173,7 @@ export function findCombo(level: Level, solution: Shot[], kind: BonusKind, opts:
         for (const w of waits) {
           for (let da = -14; da <= 14; da += 0.25) { // fine: the aim line shows the exact cut, so a narrow combo is fair
             for (let p = 0.15; p <= 1.0001; p += 0.03) {
-              for (const spin of [0, -0.6, 0.6]) {
+              for (const spin of [0]) {
                 if (sims++ >= maxSims) return fallback;
                 const shot: Shot = { tick: base.tick + w, angle: a0 + da * DEG, power: Math.min(1, p), spin };
                 if (!isCombo(level, prefix, shot, kind, opts.clean)) continue;

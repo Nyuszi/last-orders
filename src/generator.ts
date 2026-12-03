@@ -46,7 +46,7 @@ const WEEK: number[] = [0, 1, 1, 2, 2, 3, 2];
  * Bump this whenever a change would alter the map produced for any date. Maps already handed
  * to players are stored with their version and never regenerated.
  */
-export const GEN_VERSION = 3;
+export const GEN_VERSION = 5; // 4: no spin, a bonus target every night. 5: hat and bowl out of every straight lane; proven pours never touch the hat
 
 interface Circle { x: number; y: number; r: number }
 
@@ -58,13 +58,25 @@ function onCounter(c: Circle, margin = 2): boolean {
   return c.x - c.r >= COUNTER.x + margin && c.x + c.r <= COUNTER.x + COUNTER.w - margin && c.y - c.r >= COUNTER.y + margin && c.y + c.r <= COUNTER.y + COUNTER.h - margin;
 }
 
-function place(rng: Rng, taken: Circle[], r: number, make: () => { x: number; y: number }, tries = 40): Circle | null {
+function place(rng: Rng, taken: Circle[], r: number, make: () => { x: number; y: number }, tries = 40, ok: (c: Circle) => boolean = () => true): Circle | null {
   for (let i = 0; i < tries; i++) {
     const p = make();
     const c = { x: Math.round(p.x), y: Math.round(p.y), r };
-    if (onCounter(c) && clear(c, taken)) { taken.push(c); return c; }
+    if (onCounter(c) && clear(c, taken) && ok(c)) { taken.push(c); return c; }
   }
   return null;
+}
+
+/** Shortest distance from a point to the segment a-b. */
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+/** True when a round thing of radius r stays out of the straight lane from the bartender to every
+ * ring (playtest: the hat or the peanut bowl sitting in that lane made a night feel impossible). */
+export function clearOfLanes(c: { x: number; y: number }, r: number, start: { x: number; y: number }, orders: { x: number; y: number }[]): boolean {
+  return orders.every((o) => segDist(c.x, c.y, start.x, start.y, o.x, o.y) >= r + 9 + 3);
 }
 
 /**
@@ -75,7 +87,7 @@ function place(rng: Rng, taken: Circle[], r: number, make: () => { x: number; y:
  * pour meeting it at a 25-65 degree cut sends the bowl at the spot and the drink within 8
  * degrees of an order's circle. The calendar still proves the combo with the solver (findCombo).
  */
-function placeBowl(rng: Rng, taken: Circle[], spot: Circle, orders: OrderDef[]): Circle | null {
+export function placeBowl(rng: Rng, taken: Circle[], spot: Circle, orders: OrderDef[]): Circle | null {
   const BOWL = 13, POUR = 9;
   const targets = orders.filter((o) => Math.hypot(o.x - spot.x, o.y - spot.y) > 70);
   if (!targets.length) return null;
@@ -152,6 +164,8 @@ export function candidate(date: string, attempt: number): Level {
   const others = rng.shuffle(['dutch', 'twofist', 'lavinia', 'pete'] as NpcId[]);
   const cast: NpcId[] = ['sheriff', ...others.slice(0, Math.min(4, t.orders + t.standing))];
   if (hasArm && !cast.includes('pete')) cast[cast.length - 1] = 'pete';
+  // Every night has something to hit for a bonus (N3): Pete (peanut bowl) or Lavinia (cards).
+  if (!cast.includes('pete') && !cast.includes('lavinia')) cast[cast.length - 1] = rng.pick(['pete', 'lavinia'] as NpcId[]);
   const slots = rng.shuffle([...SLOT_YS]).slice(0, cast.length).sort((a, b) => a - b);
   const npcs: NpcDef[] = rng.shuffle([...cast]).map((id, i) => ({ id, side: rng.chance(0.5) ? 'left' : 'right', y: slots[i] }));
   // Customers are drawn big, so two on the same side need room between them.
@@ -182,10 +196,13 @@ export function candidate(date: string, attempt: number): Level {
 
   const props: PropDef[] = [];
   const sheriff = npcs.find((n) => n.id === 'sheriff')!;
-  const hat = place(rng, taken, 13, () => ({ x: sheriff.side === 'left' ? rng.range(143, 152) : rng.range(238, 247), y: sheriff.y + rng.pick([-1, 1]) * rng.range(28, 56) }), 80);
+  // The hat sits by the sheriff, never in a straight lane to a ring.
+  const hat = place(rng, taken, 13, () => ({ x: sheriff.side === 'left' ? rng.range(143, 152) : rng.range(238, 247), y: sheriff.y + rng.pick([-1, 1]) * rng.range(28, 56) }), 80, (c) => clearOfLanes(c, 13, START, orders));
   if (hat) props.push({ id: 'sheriff-hat', kind: 'hat', owner: 'sheriff', x: hat.x, y: hat.y });
   const lavinia = npcs.find((n) => n.id === 'lavinia');
-  if (lavinia && rng.chance(0.6)) {
+  const peteHere = npcs.some((n) => n.id === 'pete');
+  // Cards on 60% of Lavinia's nights, and always when there's no Pete to bring a peanut bowl.
+  if (lavinia && (!peteHere || rng.chance(0.6))) {
     const cards = place(rng, taken, 11, () => ({ x: lavinia.side === 'left' ? rng.range(143, 152) : rng.range(238, 247), y: lavinia.y + rng.pick([-1, 1]) * rng.range(30, 42) }));
     if (cards) props.push({ id: 'lavinia-cards', kind: 'cards', owner: 'lavinia', x: cards.x, y: cards.y });
   }
@@ -215,11 +232,15 @@ export function candidate(date: string, attempt: number): Level {
   let bowl: Level['bowl'];
   let bonus: Level['bonus'];
   const pete = npcs.find((n) => n.id === 'pete');
-  if (pete && rng.chance(0.8)) {
+  // The peanut bowl on 80% of Pete's nights, and always when there are no cards.
+  if (pete && (!props.some((p) => p.kind === 'cards') || rng.chance(0.8))) {
     const b = place(rng, taken, 20, () => ({ x: pete.side === 'left' ? rng.range(152, 160) : rng.range(230, 238), y: pete.y + rng.range(-10, 10) }));
     // A cut-shot spot if the layout has one; otherwise the old spot below Pete's, where the
     // combo usually needs a bank. Either way the calendar proves a combo before release.
-    const w = b && (placeBowl(rng, taken, b, orders) ?? place(rng, taken, 13, () => ({ x: rng.range(178, 214), y: Math.min(470, b.y + rng.range(90, 140)) })));
+    // The bowl stays out of the straight lanes too: hitting it head-on only loses the drink.
+    const bowlCut = b && placeBowl(rng, taken, b, orders);
+    if (bowlCut && !clearOfLanes(bowlCut, 13, START, orders)) { const k = taken.indexOf(bowlCut); if (k >= 0) taken.splice(k, 1); }
+    const w = b && ((bowlCut && clearOfLanes(bowlCut, 13, START, orders) ? bowlCut : null) ?? place(rng, taken, 13, () => ({ x: rng.range(150, 240), y: Math.min(470, b.y + rng.range(60, 140)) }), 60, (c) => clearOfLanes(c, 13, START, orders)));
     if (b && w) { bonus = { x: b.x, y: b.y, r: 18 }; bowl = { x: w.x, y: w.y }; }
   }
 
@@ -273,6 +294,9 @@ export function structureProblems(level: Level): string[] {
   // The bowl must start well clear of Pete's spot, or it counts as delivered before any pour.
   if (level.bowl && level.bonus && Math.hypot(level.bowl.x - level.bonus.x, level.bowl.y - level.bonus.y) < level.bonus.r + 22) problems.push("peanut bowl starts in Pete's spot");
   if (!level.props.some((p) => p.kind === 'hat')) problems.push('no sheriff hat');
+  // Nothing you must not touch, and no bowl to lose a drink on, in the straight lane to a ring.
+  for (const p of level.props) if (p.kind === 'hat' && !clearOfLanes(p, 13, level.start, level.orders)) problems.push("the sheriff's hat blocks a straight pour");
+  if (level.bowl && !clearOfLanes(level.bowl, 13, level.start, level.orders)) problems.push('the peanut bowl blocks a straight pour');
   for (let i = 0; i < level.npcs.length; i++) {
     for (let j = i + 1; j < level.npcs.length; j++) {
       const a = level.npcs[i], b = level.npcs[j];

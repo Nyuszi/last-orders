@@ -280,6 +280,13 @@ export class Renderer {
     this.canvas.style.height = `${this.canvas.height / dpr}px`;
   }
 
+  /** Shake the bar for a few frames: `amp` buffer pixels (Pete's slap is 1; the big wins are 2). */
+  kick(frames: number, amp = 2) {
+    this.shake = Math.max(this.shake, frames);
+    this.shakeAmp = amp;
+  }
+  private shakeAmp = 1;
+
   reset() {
     this.particles = [];
     this.ripples = [];
@@ -561,7 +568,7 @@ export class Renderer {
     ctx.imageSmoothingEnabled = false;
     // Pete's slap shakes the whole bar for a few frames.
     let sx = 0;
-    if (this.shake > 0) { sx = (this.shake % 2 ? 1 : -1) * this.k; this.shake--; }
+    if (this.shake > 0) { sx = (this.shake % 2 ? 1 : -1) * this.k * this.shakeAmp; this.shake--; if (!this.shake) this.shakeAmp = 1; }
     ctx.fillStyle = PAL.floor;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     // Bar, then the glasses, then everything above them, then the drink in your hand.
@@ -1328,6 +1335,27 @@ export class Renderer {
     return px;
   }
 
+  /** A pixel speech bubble holding a drink sprite, over a customer (in canvas pixels, k per art pixel). */
+  private orderBubble(side: 'left' | 'right', wy: number, img: HTMLImageElement | HTMLCanvasElement) {
+    const ctx = this.ctx, k = this.k;
+    const { x, y } = this.npcPos(side, wy);
+    const bob = Math.floor(this.frame / 24) % 2; // a gentle hop, so the eye finds it
+    const pad = 2;
+    const w = (img.width + pad * 2) * k, h = (img.height + pad * 2) * k;
+    let bx = Math.round(x - (img.width + pad * 2) / 2) * k;
+    bx = Math.max(k, Math.min(this.canvas.width - w - k, bx));
+    const by = (y - 19 - bob) * k - h;
+    ctx.fillStyle = PAL.ink;
+    ctx.fillRect(bx - k, by - k, w + 2 * k, h + 2 * k);
+    ctx.fillRect(x * k - 2 * k, by + h, 5 * k, 2 * k);
+    ctx.fillStyle = PAL.cream;
+    ctx.fillRect(bx, by, w, h);
+    ctx.fillRect(x * k - k, by + h, 3 * k, k);
+    ctx.fillRect(x * k, by + h + k, k, k);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, bx + pad * k, by + pad * k, img.width * k, img.height * k);
+  }
+
   private text(s: string, bx: number, by: number, color: string, align: CanvasTextAlign = 'center', units = 4) {
     const ctx = this.ctx;
     this.font(units);
@@ -1353,14 +1381,15 @@ export class Renderer {
         this.text('Z', x + 16, y - 20 - bob, PAL.cream, 'center', 2.8);
       }
     }
+    // The next customer calls their drink: a speech bubble with the drink in it, above their head.
+    // (Rings carry no numbers: the glowing ring and the bubble say where and for whom.)
     const next = sim.nextOrder;
-    sim.orders.forEach((o, i) => {
-      if (o.served || o.cancelled) return;
-      const npc = L.npcs.find((n) => n.id === o.owner);
-      const left = npc ? npc.side === 'left' : o.x < 195;
-      const x = P(o.x) + (left ? P(o.r) + 4 : -P(o.r) - 4);
-      this.text(String(i + 1), x, P(o.y), i === next ? PAL.amber : PAL.cream, 'center', 3.4);
-    });
+    if (sim.status === 'aiming' && next >= 0) {
+      const o = sim.orders[next];
+      const n = L.npcs.find((x) => x.id === o.owner);
+      const art = this.itemImgs.get(o.drink);
+      if (n && art && !this.leaving.has(n.id) && !this.bubbles.some((b) => b.npc === n.id)) this.orderBubble(n.side, n.y, art.img);
+    }
     // "NO RAIL" warnings beside long open stretches.
     for (const side of ['left', 'right'] as const) {
       const segs = L.rails.filter((r) => r.side === side).sort((a, b) => a.from - b.from);
@@ -1423,14 +1452,8 @@ export class Renderer {
       ctx.textBaseline = 'middle';
       lines.forEach((l, li) => ctx.fillText(l, bx + w / 2, by + h / 2 + (li - (lines.length - 1) / 2) * lineH + k / 3));
     }
-    if (replay) {
-      this.font(2.6);
-      ctx.fillStyle = PAL.ink;
-      ctx.fillRect(4 * k, 4 * k, 42 * k, 10 * k);
-      ctx.fillStyle = PAL.amber;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(replay, 25 * k, 9 * k);
-    }
+    // (A replay or lesson is named by the hint at the top of the bar; a label in the canvas corner
+    // was cut off where phones crop the floor.)
+    void replay;
   }
 }

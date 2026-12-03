@@ -5,17 +5,20 @@
 import { writeFileSync } from 'node:fs';
 import { LEVELS } from '../src/levels';
 import { bonusKinds, findCombo, findSolution, replay } from '../src/solver';
+import type { Shot } from '../src/sim';
 
 const out: Record<string, unknown> = {};
+/** A lesson never touches the sheriff's hat: pours that would are skipped. */
+const clean = (level: (typeof LEVELS)[number]) => ({ accept: (prefix: Shot[], shot: Shot) => (replay(level, [...prefix, shot]).hatWarned ? null : shot), maxAcceptChecks: 400 });
 for (const level of LEVELS) {
-  const sol = findSolution(level, { robustNeeded: 1, maxSimsPerOrder: 20000 });
+  const sol = findSolution(level, { robustNeeded: 1, maxSimsPerOrder: 20000, ...clean(level) });
   if (!sol || replay(level, sol.shots).status !== 'won') throw new Error(`No solution for ${level.title}`);
   let shots = sol.shots;
   let from = 0; // a second combo comes after the first, so it doesn't replace it
   for (const kind of bonusKinds(level)) {
     const combo = findCombo(level, shots, kind, { robustNeeded: 2, from, clean: true });
     if (!combo) { console.log(level.id, `no combo for the ${kind}`); continue; }
-    const withCombo = findSolution(level, { robustNeeded: 1, maxSimsPerOrder: 20000, prefix: [...shots.slice(0, combo.order), combo.shot] });
+    const withCombo = findSolution(level, { robustNeeded: 1, maxSimsPerOrder: 20000, prefix: [...shots.slice(0, combo.order), combo.shot], ...clean(level) });
     if (withCombo && replay(level, withCombo.shots).status === 'won') {
       shots = withCombo.shots;
       from = combo.order + 1;

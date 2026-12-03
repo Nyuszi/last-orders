@@ -8,7 +8,8 @@ import { BOWL_R, DRINK_MASS, GLASS_BOUNCE, POUR_R, Sim } from '../src/sim';
 // bodies, hits resolved along the line of centres, grazes between steps caught), so the
 // aim line's straight-line prediction must match the physics exactly.
 test('the aim line predicts bowl hits and bounces exactly', () => {
-  const L = LEVELS.find((l) => l.id === 'n2')!;
+  // Night 2's old bowl spot (the night lost its bowl with spin; the geometry still tests the aim line).
+  const L = { ...LEVELS.find((l) => l.id === 'n2')!, bowl: { x: 205, y: 456 }, bonus: { x: 242, y: 440, r: 18 } };
   const bowl = L.bowl!, s0 = L.start, R = BOWL_R + POUR_R;
   const centre = Math.atan2(bowl.y - s0.y, bowl.x - s0.x);
   const dist = Math.hypot(bowl.x - s0.x, bowl.y - s0.y);

@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { candidate, dayIndex, GEN_VERSION, structureProblems } from '../src/generator';
 import { checkOrder, rulesFor } from '../src/fairness';
 import { difference, measureNight, SIGNATURE_TITLE, type NightMetrics } from '../src/metrics';
-import { findSolution, hasCombos, replay } from '../src/solver';
+import { bonusKinds, findSolution, hasCombos, replay } from '../src/solver';
 import type { Level } from '../src/levels';
 import type { Shot } from '../src/sim';
 import matterPkg from 'matter-js/package.json' with { type: 'json' };
@@ -48,6 +48,7 @@ function makeDate(date: string, want: number, max: number): Part {
     tried++;
     const level = candidate(date, attempt);
     if (structureProblems(level).length) continue;
+    if (!bonusKinds(level).length) continue; // N3: something to hit for a bonus, every night
     const sol = findSolution(level, {
       robustNeeded: 2,
       maxSimsPerOrder: 2500,

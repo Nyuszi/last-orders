@@ -51,7 +51,7 @@ export interface OrderCheck {
 /** Does this pour, after `prefix`, serve order `i` while keeping everyone at the bar? */
 export function serves(level: Level, prefix: Shot[], shot: Shot, i: number): boolean {
   const sim = replay(level, [...prefix, shot]);
-  if (sim.status === 'failed' || sim.left.size > 0) return false;
+  if (sim.status === 'failed' || sim.left.size > 0 || sim.hatWarned) return false; // touching the hat counts as a failure
   return sim.orders[i].served && sim.servedCount >= i + 1;
 }
 
