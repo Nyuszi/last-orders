@@ -3,11 +3,14 @@
 // Outside Reddit it simply goes to the game page.
 import { getShareData, getWebViewMode, requestExpandedMode } from '@devvit/web/client';
 import portrait from './assets/portraits/dutch-any.webp';
+import sign from './assets/sprites/bar-sign.webp';
 import type { DailyNight } from './daily';
 import { handOffShot } from './reddit';
 
 const $ = (id: string) => document.getElementById(id)!;
 ($('who') as HTMLImageElement).src = portrait;
+// The saloon's hanging sign is the title (the same art as over the glasses in the game).
+($('brand-sign') as HTMLImageElement).src = sign;
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {

@@ -28,6 +28,7 @@ body {
   margin: 0; font-family: var(--head); font-weight: 700; font-size: clamp(22px, 4.6vw, 40px); white-space: nowrap;
   color: var(--brass-light); text-shadow: 3px 3px 0 var(--ink); letter-spacing: 0.02em;
 }
+.brand-sign { display: block; width: min(250px, 100%); height: auto; filter: drop-shadow(4px 4px 0 #0008); }
 .night { margin: 0; font-family: var(--head); font-size: 13px; color: var(--amber); }
 .blurb { margin: 0 0 6px; font-size: 17px; font-weight: 700; line-height: 1.25; }
 .play {
@@ -45,4 +46,5 @@ body {
   .splash { flex-direction: column; gap: 10px; text-align: center; }
   .text { align-items: center; }
   .who { height: min(34vh, 200px); }
+  .brand-sign { width: min(200px, 70vw); }
 }
