@@ -27,7 +27,7 @@ export function nightNumber(date: string): number {
 // only 8 lines, so players saw repeats within days. The line is now picked when the night is
 // served, walking through this list one step per day: no line comes back within 24 days.
 // Only the text changes; the stored map, its solution and its hash are untouched.
-const SCENES = [
+export const SCENES = [
   'The stagecoach just pulled in.', 'A cattle drive came through at noon.', 'The piano player is late again.',
   'Somebody hit a seam of silver.', 'It is too hot to argue.', 'The church social let out early.',
   'A drifter is asking about the safe.', 'The mail coach brought news from back east.', 'Somebody bet their boots.',

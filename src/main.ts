@@ -6,7 +6,8 @@ import { fetchNight, requestedDate } from './daily';
 import { detectReddit, fetchBoard, fetchShot, journey, onReddit, postShotComment, reportAttempt, reportResult, shareResult, shareShot, sharedShotId, type Board, type BoardRow, type SharedShot } from './reddit';
 import { bestMoment, madeShot, type MomentWord } from './moments';
 import { FINISH_BONUS, nightScore, servedEveryone } from './score';
-import { buzz, hum, stopHum, sfx, mountSoundPanel, type SfxId } from './audio';// Every portrait in assets/portraits is picked up automatically, keyed by its file name
+import { buzz, hum, stopHum, sfx, mountSoundPanel, type SfxId } from './audio';
+import { cap, locale, localize, mountLangPicker, nightTitle, onLangChange, t } from './i18n';// Every portrait in assets/portraits is picked up automatically, keyed by its file name
 // ("<customer>-<mood>.webp"), so new art only has to be dropped into the folder.
 const PORTRAIT_FILES = import.meta.glob<string>('./assets/portraits/*.webp', { eager: true, query: '?inline', import: 'default' });
 // The beer tap's sprites (tower head, column strip, drip tray, knob), inlined like the portraits.
@@ -104,8 +105,6 @@ function currentTry(id: string) {
   const n = night(id);
   return sim && sim.level.id === id && mode === 'play' && sim.shots.length === 0 ? n.tries + 1 : Math.max(1, n.tries);
 }
-/** Bragging line for a finished night; a plain count for one you didn't finish. */
-function triesText(t: number, won = true) { return won ? (t === 1 ? 'First try' : `Took ${t} tries`) : `Try ${t}`; }
 
 // ---------------- The beer tap (strength) ----------------
 // Pull the knob down the slot to set the strength; the slot fills with beer, green for a nudge
@@ -220,8 +219,18 @@ $('spin-reset').onclick = () => { spin = 0; spinY = 0; drawPad(); sfx('spinReset
 const SHOW_PRACTICE = import.meta.env.DEV;
 if (!SHOW_PRACTICE) $('nights-row').hidden = true;
 
-// ---------------- Sound (inside the menu sheet) ----------------
+// ---------------- Sound and language (inside the menu sheet) ----------------
 mountSoundPanel($('sound'));
+localize();
+mountLangPicker($<HTMLSelectElement>('lang-select'));
+// A new language: static text is redone by i18n; redo what this file wrote. Canvas text follows by itself.
+onLangChange(() => {
+  renderNights();
+  updateHud();
+  tipEl.hidden = true;
+  if (shownCards.length) showCards();
+  if (!$('result').hidden) showResult();
+});
 // Every button clicks, except the ones that have a sound of their own.
 const OWN_SOUND = new Set(['help-btn', 'spin-reset']);
 document.addEventListener('click', (e) => {
@@ -299,7 +308,7 @@ function loadLevel(i: number, asReplay = false, kind: 'REPLAY' | 'SOLUTION' = 'R
   } else {
     closeIntro(true);
     hideCards();
-    setHint(kind === 'SOLUTION' ? "Here's one way to serve everyone." : 'Replay');
+    setHint(kind === 'SOLUTION' ? t("Here's one way to serve everyone.") : t('Replay'));
   }
   renderNights();
   updateHud();
@@ -483,16 +492,16 @@ let shownCards: string[] = [];
 function newThings(L: Level, all = false): NewThing[] {
   const out: NewThing[] = [];
   const hat = L.props.find((p) => p.kind === 'hat');
-  if (hat) out.push({ key: 'hat', x: hat.x, y: hat.y - 8, icon: `<img src="${ITEM_FILES['./assets/sprites/item-hat.png']}" width="27" height="20" alt="">`, text: 'HANDS OFF', danger: true });
+  if (hat) out.push({ key: 'hat', x: hat.x, y: hat.y - 8, icon: `<img src="${ITEM_FILES['./assets/sprites/item-hat.png']}" width="27" height="20" alt="">`, text: t('HANDS OFF'), danger: true });
   const pete = L.arm && L.npcs.find((n) => n.id === L.arm!.owner);
-  if (pete) out.push({ key: 'arm', x: pete.side === 'left' ? 120 : 270, y: L.arm!.y - 10, icon: `<img src="${peteArmUrl}" width="36" height="8" alt="">`, text: 'IT SLAPS', danger: true });
+  if (pete) out.push({ key: 'arm', x: pete.side === 'left' ? 120 : 270, y: L.arm!.y - 10, icon: `<img src="${peteArmUrl}" width="36" height="8" alt="">`, text: t('IT SLAPS'), danger: true });
   const timber = L.rails.find((r) => (r.side === 'left' || r.side === 'right') && r.type === 'timber');
-  if (timber) out.push({ key: 'timber', x: timber.side === 'left' ? L.counter.x + 4 : L.counter.x + L.counter.w - 4, y: (timber.from + timber.to) / 2, icon: '<span style="display:block;width:6px;height:18px;background:#3a2518;border:2px solid #1a0f0a"></span>', text: 'STOPS DEAD', danger: false });
+  if (timber) out.push({ key: 'timber', x: timber.side === 'left' ? L.counter.x + 4 : L.counter.x + L.counter.w - 4, y: (timber.from + timber.to) / 2, icon: '<span style="display:block;width:6px;height:18px;background:#3a2518;border:2px solid #1a0f0a"></span>', text: t('STOPS DEAD'), danger: false });
   const pd = sim.puddles[0];
   if (pd) {
     const cx = pd.poly.reduce((n, p) => n + p.x, 0) / pd.poly.length, cy = pd.poly.reduce((n, p) => n + p.y, 0) / pd.poly.length;
     const sticky = pd.drink === 'sarsaparilla';
-    out.push({ key: sticky ? 'sticky' : 'slick', x: cx, y: cy, icon: `<span style="display:block;width:18px;height:10px;border-radius:40%;background:${sticky ? '#7a3a1e' : '#e8b24a'};border:2px solid #1a0f0a"></span>`, text: sticky ? 'STICKY' : 'SLIPPERY', danger: false });
+    out.push({ key: sticky ? 'sticky' : 'slick', x: cx, y: cy, icon: `<span style="display:block;width:18px;height:10px;border-radius:40%;background:${sticky ? '#7a3a1e' : '#e8b24a'};border:2px solid #1a0f0a"></span>`, text: sticky ? t('STICKY') : t('SLIPPERY'), danger: false });
   }
   return out.filter((t) => all || !seen.has('card-' + t.key)).slice(0, 3);
 }
@@ -513,11 +522,11 @@ function showCards(all = cardsAll) {
     box.innerHTML = '';
     const bw = box.clientWidth;
     const placed: { x: number; y: number }[] = [];
-    for (const t of things) {
-      const p = toScreen(t.x, t.y);
+    for (const th of things) {
+      const p = toScreen(th.x, th.y);
       const el = document.createElement('div');
-      el.className = `newcard${t.danger ? ' danger' : ''}`;
-      el.innerHTML = `${t.icon}<span>${t.text}</span><span class="new">NEW</span>`;
+      el.className = `newcard${th.danger ? ' danger' : ''}`;
+      el.innerHTML = `${th.icon}<span>${th.text}</span><span class="new">${t('NEW')}</span>`;
       box.appendChild(el);
       let y = p.y;
       while (placed.some((q) => Math.abs(q.y - y) < 30 && Math.abs(q.x - p.x) < 110)) y -= 30;
@@ -545,9 +554,10 @@ function renderNights() {
     const b = document.createElement('button');
     b.type = 'button';
     const daily = dailyLoaded && i === 0;
-    b.textContent = daily ? 'TODAY' : String(dailyLoaded ? i : l.night);
+    b.textContent = daily ? t('TODAY') : String(dailyLoaded ? i : l.night);
     if (daily) b.classList.add('today');
-    b.setAttribute('aria-label', daily ? `Tonight: night ${l.night}, ${l.title}` : `Practice night ${l.night}: ${l.title}`);
+    const vars = { n: l.night, title: nightTitle(l.title) };
+    b.setAttribute('aria-label', daily ? t('Tonight: night {n}, {title}', vars) : t('Practice night {n}: {title}', vars));
     if (i === levelIndex) b.setAttribute('aria-current', 'true');
     b.onclick = () => { sfx('night'); setMenu(false); loadLevel(i); };
     nav.appendChild(b);
@@ -601,7 +611,7 @@ function updateHud() {
     }
   }
   earnedShown = sim.extraPours;
-  pours.setAttribute('aria-label', `${sim.poursLeft} of ${total} pours left`);
+  pours.setAttribute('aria-label', t('{n} of {total} pours left', { n: sim.poursLeft, total }));
   sizeGlasses();
   // While coins are flying the total waits for them (they count it up when they land).
   if (!coinsInFlight) setTips(sim.tips);
@@ -689,68 +699,75 @@ addEventListener('resize', () => fitCard());
 
 // ---------------- What's this? Hover (mouse) or tap (touch) to explain things ----------------
 type Tip = { title: string; text: string; tone: 'danger' | 'order' | 'bonus' | 'info' };
-const QUIRK: Record<string, string> = {
-  sheriff: 'His hat is on the bar. Touch it or splash it and he walks out.',
-  dutch: 'Loud, thirsty, and fond of his beer.',
-  twofist: 'Drinks rye with both hands.',
-  lavinia: 'Card shark. Knock her deck to expose her cheating, for a bonus.',
-  pete: 'Asleep on his elbow. When it slips, his arm slaps across the bar.',
+const QUIRK: Record<string, () => string> = {
+  sheriff: () => t('His hat is on the bar. Touch it or splash it and he walks out.'),
+  dutch: () => t('Loud, thirsty, and fond of his beer.'),
+  twofist: () => t('Drinks rye with both hands.'),
+  lavinia: () => t('Card shark. Knock her deck to expose her cheating, for a bonus.'),
+  pete: () => t('Asleep on his elbow. When it slips, his arm slaps across the bar.'),
 };
+/** Upper case the way the player's language does it. */
+const up = (s: string) => s.toLocaleUpperCase(locale());
+/** "Dutch's beer", in the player's language. */
+const whose = (owner: NpcId, drink: string) => t("{who}'s {drink}", { who: t(NPCS[owner].short), drink: t(drink) });
 function npcOrders(id: string) {
   const list = sim.orders.map((o, i) => ({ o, i })).filter(({ o }) => o.owner === id);
-  if (!list.length) return 'Not ordering tonight.';
-  if (sim.left.has(id as never)) return 'Walked out.';
-  return list.map(({ o, i }) => `Order ${i + 1}: ${o.drink}${o.served ? ' (served)' : i === sim.nextOrder ? ' (pour this now)' : ''}`).join('. ') + '.';
+  if (!list.length) return t('Not ordering tonight.');
+  if (sim.left.has(id as never)) return t('Walked out.');
+  return list.map(({ o, i }) => {
+    const vars = { n: i + 1, drink: t(o.drink) };
+    return o.served ? t('Order {n}: {drink} (served).', vars) : i === sim.nextOrder ? t('Order {n}: {drink} (pour this now).', vars) : t('Order {n}: {drink}.', vars);
+  }).join(' ');
 }
 function describeAt(wx: number, wy: number): Tip | null {
   const L = sim.level;
   const near = (x: number, y: number, r: number) => Math.hypot(wx - x, wy - y) <= r;
   for (const p of sim.props) {
     if (!p.body || !near(p.body.position.x, p.body.position.y, 18)) continue;
-    if (p.kind === 'hat') return { tone: 'danger', title: "SHERIFF'S HAT · AVOID", text: 'Touch it or splash it and the sheriff walks out, taking his order and his tip with him.' };
-    return { tone: 'bonus', title: "LAVINIA'S DECK · BONUS", text: 'Knock it with a drink to expose her hidden ace.' };
+    if (p.kind === 'hat') return { tone: 'danger', title: t("SHERIFF'S HAT · AVOID"), text: t('Touch it or splash it and the sheriff walks out, taking his order and his tip with him.') };
+    return { tone: 'bonus', title: t("LAVINIA'S DECK · BONUS"), text: t('Knock it with a drink to expose her hidden ace.') };
   }
   if (sim.bowl && near(sim.bowl.position.x, sim.bowl.position.y, 17)) {
-    return { tone: 'bonus', title: 'PEANUT BOWL · BONUS', text: L.bonus ? "Push it into Pete's dotted spot for a bonus. It's heavy: a straight hit bounces your drink back." : 'Heavy. A straight hit bounces your drink back.' };
+    return { tone: 'bonus', title: t('PEANUT BOWL · BONUS'), text: L.bonus ? t("Push it into Pete's dotted spot for a bonus. It's heavy: a straight hit bounces your drink back.") : t('Heavy. A straight hit bounces your drink back.') };
   }
   for (const g of sim.glasses) {
     if (!g.body || !near(g.body.position.x, g.body.position.y, 13)) continue;
-    const who = g.owner ? `${NPCS[g.owner].short}'s ${g.drink}` : g.drink;
-    if (g.role === 'served') return { tone: 'info', title: `${who.toUpperCase()} · SERVED`, text: g.second ? 'Their second drink: a double (+25c).' : 'Knock it out of its circle and they\'ll want another. Knock another of theirs in for a double (+25c).' };
-    if (g.role === 'stray') return { tone: 'order', title: `${who.toUpperCase()} · MISSED`, text: 'Still counts if you knock it into its circle (a trick shot, +25c). Drinks bounce off each other.' };
+    const who = up(g.owner ? whose(g.owner, g.drink) : t(g.drink));
+    if (g.role === 'served') return { tone: 'info', title: t('{what} · SERVED', { what: who }), text: g.second ? t('Their second drink: a double (+25c).') : t("Knock it out of its circle and they'll want another. Knock another of theirs in for a double (+25c).") };
+    if (g.role === 'stray') return { tone: 'order', title: t('{what} · MISSED', { what: who }), text: t('Still counts if you knock it into its circle (a trick shot, +25c). Drinks bounce off each other.') };
     // Any drink just like the one a customer asked for counts in their circle (playtest, Dec 2).
     const wants = sim.orders.find((o) => o.drink === g.drink && !o.cancelled);
-    if (wants) return { tone: 'order', title: who.toUpperCase(), text: `Knock it into ${NPCS[wants.owner].short}'s circle and it counts: a trick shot (+25c), or a double if they're already served.` };
-    return { tone: 'info', title: who.toUpperCase(), text: 'A drink already on the bar. Drinks bounce off each other.' };
+    if (wants) return { tone: 'order', title: who, text: t("Knock it into {who}'s circle and it counts: a trick shot (+25c), or a double if they're already served.", { who: t(NPCS[wants.owner].short) }) };
+    return { tone: 'info', title: who, text: t('A drink already on the bar. Drinks bounce off each other.') };
   }
   for (const p of L.posts) {
     if (!near(p.x, p.y, p.r + 6)) continue;
-    return { tone: 'info', title: p.kind === 'tap' ? 'BEER TAP' : 'TIP JAR', text: "Doesn't move. Drinks bounce off it, but slam into it too hard and yours spills." };
+    return { tone: 'info', title: p.kind === 'tap' ? t('BEER TAP') : t('TIP JAR'), text: t("Doesn't move. Drinks bounce off it, but slam into it too hard and yours spills.") };
   }
   for (const n of L.npcs) {
     const x = n.side === 'left' ? 82 : 310;
-    if (Math.abs(wx - x) < 32 && Math.abs(wy - n.y) < 36) return { tone: n.id === 'sheriff' ? 'danger' : 'info', title: NPCS[n.id].name, text: `${npcOrders(n.id)} ${QUIRK[n.id]}` };
+    if (Math.abs(wx - x) < 32 && Math.abs(wy - n.y) < 36) return { tone: n.id === 'sheriff' ? 'danger' : 'info', title: t(NPCS[n.id].name), text: `${npcOrders(n.id)} ${QUIRK[n.id]()}` };
   }
   for (let i = 0; i < sim.orders.length; i++) {
     const o = sim.orders[i];
     if (!near(o.x, o.y, o.r + 3)) continue;
-    return { tone: 'order', title: `ORDER ${i + 1} · ${NPCS[o.owner].short.toUpperCase()}'S ${o.drink.toUpperCase()}`, text: o.served ? 'Served.' : 'Stop the drink inside this circle. Closer to the middle, bigger tip.' };
+    return { tone: 'order', title: t('ORDER {n} · {what}', { n: i + 1, what: up(whose(o.owner, o.drink)) }), text: o.served ? t('Served.') : t('Stop the drink inside this circle. Closer to the middle, bigger tip.') };
   }
-  if (L.bonus && near(L.bonus.x, L.bonus.y, L.bonus.r + 3)) return { tone: 'bonus', title: "PETE'S PEANUT SPOT", text: 'Slide the peanut bowl in here for a bonus.' };
+  if (L.bonus && near(L.bonus.x, L.bonus.y, L.bonus.r + 3)) return { tone: 'bonus', title: t("PETE'S PEANUT SPOT"), text: t('Slide the peanut bowl in here for a bonus.') };
   for (let i = sim.puddles.length - 1; i >= 0; i--) {
     const pd = sim.puddles[i];
     if (!pointInPoly(wx, wy, pd.poly)) continue;
     const sticky = pd.drink === 'sarsaparilla';
-    return { tone: 'info', title: `${pd.drink.toUpperCase()} PUDDLE`, text: sticky ? 'Sticky: drinks slow down fast in it.' : 'Slippery: drinks slide further across it.' };
+    return { tone: 'info', title: t('{drink} PUDDLE', { drink: up(t(pd.drink)) }), text: sticky ? t('Sticky: drinks slow down fast in it.') : t('Slippery: drinks slide further across it.') };
   }
   const c = L.counter;
   const side = wx < c.x + 10 ? 'left' : wx > c.x + c.w - 10 ? 'right' : null;
   if (side && wy > c.y && wy < c.y + c.h) {
     const rail = L.rails.find((r) => r.side === side && wy >= r.from && wy <= r.to);
-    if (!rail) return { tone: 'danger', title: 'NO RAIL', text: 'Drinks slide straight off here and smash.' };
+    if (!rail) return { tone: 'danger', title: t('NO RAIL'), text: t('Drinks slide straight off here and smash.') };
     return rail.type === 'brass'
-      ? { tone: 'info', title: 'BRASS RAIL', text: 'Bouncy. Bank shots off it earn +15c. Spin changes the bounce.' }
-      : { tone: 'info', title: 'TIMBER RAIL', text: 'Dead wood. Drinks stop with a thud.' };
+      ? { tone: 'info', title: t('BRASS RAIL'), text: t('Bouncy. Bank shots off it earn +15c. Spin changes the bounce.') }
+      : { tone: 'info', title: t('TIMBER RAIL'), text: t('Dead wood. Drinks stop with a thud.') };
   }
   return null;
 }
@@ -837,15 +854,24 @@ function cutIn(npc: string, mood: string, line: string, el: HTMLElement = cutinE
   // The portrait stands on the side of the bar where the customer sits, facing the bar.
   el.classList.toggle('right', sim.level.npcs.find((n) => n.id === npc)?.side === 'right');
   el.querySelector('img')!.src = src;
-  el.querySelector('.cutin-bubble span')!.textContent = NPCS[npc as keyof typeof NPCS]?.name ?? '';
+  const name = NPCS[npc as keyof typeof NPCS]?.name;
+  el.querySelector('.cutin-bubble span')!.textContent = name ? t(name) : '';
   el.querySelector('.cutin-bubble strong')!.textContent = line;
   el.hidden = false;
+  if (stamp) fitStamp(el.querySelector('.cutin-stamp b'));
   sfx('cutin');
   el.classList.remove('in', 'out');
   void el.offsetWidth; // restart the slide-in
   el.classList.add('in');
   clearTimeout(cutinTimers.get(el));
   cutinTimers.set(el, window.setTimeout(() => hideCutIn(el), ms));
+}
+/** A stamp stays on one line: in a language where its word is long, the word shrinks to fit the bar. */
+function fitStamp(el: HTMLElement | null) {
+  if (!el) return;
+  el.style.fontSize = '';
+  const max = board.clientWidth * 0.86, w = el.scrollWidth;
+  if (w > max) el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * max) / w}px`;
 }
 function hideCutIn(el: HTMLElement = cutinEl) {
   if (el.hidden) return;
@@ -1033,7 +1059,7 @@ function shootCharged(min: number) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|BUTTON)$/.test(e.target.tagName) && e.code === 'Space') return;
+  if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|BUTTON|SELECT)$/.test(e.target.tagName) && e.code === 'Space') return;
   const k = e.key.toLowerCase();
   if ((k === 'q' || k === 'e' || e.code === 'Space') && mode === 'play') { if (introOpen) closeIntro(); if (shownCards.length) hideCards(true); }
   if (k === 'q' || k === 'e') { turning = k === 'q' ? -1 : 1; fine = e.shiftKey; e.preventDefault(); }
@@ -1100,7 +1126,9 @@ function shareText(): string {
   return lines.filter(Boolean).join('\n');
 }
 /** J1: persistence as a trophy. */
-function trophyText(t: number) { return t === 1 ? 'First try!' : `Cracked it on try ${t}`; }
+function trophyText(n: number) { return n === 1 ? 'First try!' : `Cracked it on try ${n}`; }
+/** The same trophy on the card, in the player's language (the shared text above stays English). */
+function trophyLine(n: number) { return n === 1 ? t('First try!') : t('Cracked it on try {n}', { n }); }
 
 /** Badges as icons (K1). The name is the tooltip and what a screen reader says. */
 const ITEM = (name: string) => ITEM_FILES[`./assets/sprites/item-${name}.png`];
@@ -1133,14 +1161,14 @@ function showBoard(b: Board | null | undefined, improvedTo?: number) {
   $('r-boardlist').hidden = !has;
   if (!has) { fitCard(); return; }
   if (placed) {
-    $('r-place').textContent = `#${b!.place} OF ${b!.total}`;
+    $('r-place').textContent = t('#{place} OF {total}', { place: b!.place!, total: b!.total });
     $('r-best').hidden = !(improvedTo !== undefined && b!.best === improvedTo);
-    $('r-pct').textContent = `Better than ${b!.better}% tonight`;
+    $('r-pct').textContent = t('Better than {pct}% tonight', { pct: b!.better ?? '' });
   }
   // Each row says where it sits (top three, or how far from you), so a short screen can drop the farthest first.
-  const row = (r: BoardRow, at: string) => `<li class="${r.me ? 'me' : ''}" ${at}><span>${r.place}</span><span>${r.me ? 'YOU' : r.name.replace(/[<>&]/g, '')}</span><span>${r.score}¢</span></li>`;
+  const row = (r: BoardRow, at: string) => `<li class="${r.me ? 'me' : ''}" ${at}><span>${r.place}</span><span>${r.me ? t('YOU') : r.name.replace(/[<>&]/g, '')}</span><span>${r.score}¢</span></li>`;
   const gap = b!.around.length && b!.around[0].place > 4 ? '<li class="gap">· · ·</li>' : '';
-  $('r-boardlist').innerHTML = `<p class="r-board-title">SCOREBOARD · ${boardDate()}</p><ol>${b!.top.map((r, i) => row(r, `data-top="${i + 1}"`)).join('')}${gap}${b!.around.map((r) => row(r, `data-d="${Math.abs(r.place - b!.place!)}"`)).join('')}</ol>`;
+  $('r-boardlist').innerHTML = `<p class="r-board-title">${t('SCOREBOARD · {date}', { date: boardDate() })}</p><ol>${b!.top.map((r, i) => row(r, `data-top="${i + 1}"`)).join('')}${gap}${b!.around.map((r) => row(r, `data-d="${Math.abs(r.place - b!.place!)}"`)).join('')}</ol>`;
   fitCard();
 }
 
@@ -1149,13 +1177,13 @@ let boardToken = 0;
 /** The board's place while it loads: the title, your place chip and empty rows the size of a full board. */
 function showBoardLoading() {
   $('r-rank').hidden = false;
-  $('r-place').textContent = '#… OF …';
+  $('r-place').textContent = t('#{place} OF {total}', { place: '…', total: '…' });
   $('r-best').hidden = true;
   $('r-pct').hidden = true;
   // Tagged like real rows, so a short screen trims them the same way (fitCard).
   const empty = (at: string) => `<li ${at}><span>&nbsp;</span><span></span><span></span></li>`;
   const rows = [1, 2, 3].map((i) => empty(`data-top="${i}"`)).join('') + '<li class="gap">· · ·</li>' + [2, 1, 0, 1, 2].map((d) => empty(`data-d="${d}"`)).join('');
-  $('r-boardlist').innerHTML = `<p class="r-board-title">SCOREBOARD · ${boardDate()}</p><ol class="loading">${rows}</ol>`;
+  $('r-boardlist').innerHTML = `<p class="r-board-title">${t('SCOREBOARD · {date}', { date: boardDate() })}</p><ol class="loading">${rows}</ol>`;
   $('r-boardlist').hidden = false;
   fitCard();
 }
@@ -1164,7 +1192,7 @@ function showBoardLoading() {
 function boardDate(): string {
   const m = /^daily-(\d{4}-\d{2}-\d{2})$/.exec(sim.level.id);
   const d = m ? new Date(`${m[1]}T00:00:00Z`) : new Date();
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).toUpperCase();
+  return up(d.toLocaleDateString(locale(), { month: 'short', day: 'numeric', timeZone: 'UTC' }));
 }
 
 /** The card never scrolls: if it is taller than the screen it tightens, then drops board rows, farthest from you first. */
@@ -1200,21 +1228,22 @@ function showResult() {
   const L = sim.level;
   const watchingSolution = mode === 'replay' && replayKind === 'SOLUTION';
   const score = nightScore(sim);
-  $('r-night').textContent = `NIGHT ${L.night} · ${L.title.toUpperCase()}`;
+  $('r-night').textContent = nightLine(L);
   countScore(score);
   // One short line under the score: how many you served, and the bonus for serving everyone
   // (not when the sheriff walked out: then not everyone was served).
   const servedAll = servedEveryone(sim);
-  $('r-line').textContent = watchingSolution ? 'One way to serve everyone' : servedAll ? `Everyone served · +${FINISH_BONUS}¢` : sim.status === 'won' ? 'Everyone else served' : `${sim.servedCount} of ${L.orders.length} served`;
+  $('r-line').textContent = watchingSolution ? t('One way to serve everyone') : servedAll ? t('Everyone served · +{n}¢', { n: FINISH_BONUS }) : sim.status === 'won' ? t('Everyone else served') : t('{n} of {total} served', { n: sim.servedCount, total: L.orders.length });
   // J1: the try count only on a win, as a trophy.
-  const t = currentTry(L.id);
+  const tryN = currentTry(L.id);
   $('r-trophy').hidden = !(servedAll && !watchingSolution);
-  $('r-trophy').textContent = `${trophyText(t)} ★`;
-  if (servedAll && !watchingSolution && !night(L.id).solvedOnTry) { night(L.id).solvedOnTry = t; saveProgress(); }
+  $('r-trophy').textContent = `${trophyLine(tryN)} ★`;
+  if (servedAll && !watchingSolution && !night(L.id).solvedOnTry) { night(L.id).solvedOnTry = tryN; saveProgress(); }
   // Badges as icons.
   const names = [...sim.badges].filter((b) => b !== 'Sheriff walked out');
-  $('r-badges').innerHTML = names.map((n) => `<li title="${n}" aria-label="${n}">${badgeIcon(n)}</li>`).join('')
-    + (helpUsed.has(L.id) ? '<li class="used-help" title="Used help" aria-label="Used help">?</li>' : '');
+  const usedHelp = t('Used help');
+  $('r-badges').innerHTML = names.map((n) => `<li title="${t(n)}" aria-label="${t(n)}">${badgeIcon(n)}</li>`).join('')
+    + (helpUsed.has(L.id) ? `<li class="used-help" title="${usedHelp}" aria-label="${usedHelp}">?</li>` : '');
   $('r-help').hidden = !(mode === 'play' && sim.status !== 'won' && SOLUTIONS[L.id]);
   $('r-next').hidden = !SHOW_PRACTICE || levelIndex >= NIGHTS.length - 1;
   $('r-replay').hidden = watchingSolution;
@@ -1222,14 +1251,14 @@ function showResult() {
   // "share the whole game I played, not just the one that had a bonus").
   const canShare = isDaily() && !watchingSolution && !shotStage && sim.shots.length > 0 && (onReddit() || import.meta.env.DEV);
   $('r-shot').hidden = !canShare;
-  $('r-shot-label').textContent = COPY_LABEL;
+  $('r-shot-label').textContent = copyLabel();
   $<HTMLButtonElement>('r-shot').disabled = false;
   $('r-shotlink').hidden = true;
-  $('r-shotpost').textContent = 'Post it in the comments';
+  $('r-shotpost').textContent = t('Post it in the comments');
   $<HTMLButtonElement>('r-shotpost').disabled = false;
   shotLink = null;
   $('r-share').hidden = watchingSolution;
-  $('r-share-label').textContent = 'Share';
+  $('r-share-label').textContent = t('Share');
   $<HTMLButtonElement>('r-share').disabled = false;
   const counts = mode === 'play' && isDaily();
   // On Reddit the board is on its way: its place on the card is kept from the start, so the card
@@ -1256,22 +1285,26 @@ function showResult() {
 $('r-share').onclick = async () => {
   const btn = $<HTMLButtonElement>('r-share'), label = $('r-share-label');
   if (onReddit() && isDaily()) {
-    btn.disabled = true; label.textContent = 'Sharing…';
+    btn.disabled = true; label.textContent = t('Sharing…');
     const ok = await shareResult(shareText());
     if (ok) journey.share();
-    label.textContent = ok ? 'Shared ✓' : 'Try again';
+    label.textContent = ok ? t('Shared ✓') : t('Try again');
     btn.disabled = ok;
     return;
   }
-  try { await navigator.clipboard.writeText(shareText()); label.textContent = 'Copied ✓'; } catch { label.textContent = 'Copy failed'; }
+  try { await navigator.clipboard.writeText(shareText()); label.textContent = t('Copied ✓'); } catch { label.textContent = t('Copy failed'); }
 };
 $('r-retry').onclick = () => loadLevel(levelIndex);
 
 // ---------------- Shared games: a link that replays your night, then lets others play it ----------------
-/** The moment as words: 'trick shot', 'perfect pour'. Upper-cased where the game shouts. */
-const wordName = (w: string) => (w === 'PERFECT!' ? 'PERFECT POUR' : w.replace('!', ''));
+/** The moment as words, with its article ('a trick shot') and without ('trick shot'), so each
+ * language can get the article right for the word. */
+const MOMENT_A: Record<string, () => string> = { 'COMBO!': () => t('a combo'), 'TRICK SHOT!': () => t('a trick shot'), 'DOUBLE!': () => t('a double'), 'PERFECT!': () => t('a perfect pour') };
+const MOMENT_NAME: Record<string, () => string> = { 'COMBO!': () => t('combo'), 'TRICK SHOT!': () => t('trick shot'), 'DOUBLE!': () => t('double'), 'PERFECT!': () => t('perfect pour') };
 const nightIndexFor = (date: string) => NIGHTS.findIndex((n) => n.id === `daily-${date}`);
-const COPY_LABEL = 'Copy link to your game!';
+const copyLabel = () => t('Copy link to your game!');
+/** "NIGHT 4 · BANK NIGHT" over the cards. */
+const nightLine = (L: Level) => t('NIGHT {n} · {title}', { n: L.night, title: up(nightTitle(L.title)) });
 
 /** The link to the game on the result card, once made (another tap copies the same link). */
 let shotLink: { id: string; url: string } | null = null;
@@ -1313,7 +1346,7 @@ $('r-shot').onclick = async () => {
   let copied: boolean;
   if (shotLink) copied = await copyText(shotLink.url);
   else {
-    btn.disabled = true; label.textContent = 'Getting the link…';
+    btn.disabled = true; label.textContent = t('Getting the link…');
     const pending = makeShotLink();
     // The copy starts inside the tap, so it keeps the tap's permission while the link is made.
     let viaItem: Promise<boolean> | null = null;
@@ -1325,23 +1358,23 @@ $('r-shot').onclick = async () => {
     } catch { viaItem = null; }
     const link = await pending;
     btn.disabled = false;
-    if (!link) { label.textContent = 'Try again'; return; }
+    if (!link) { label.textContent = t('Try again'); return; }
     shotLink = link;
     copied = (viaItem && (await viaItem)) || (await copyText(link.url));
   }
-  label.textContent = copied ? 'Link copied ✓' : 'Tap again to copy';
+  label.textContent = copied ? t('Link copied ✓') : t('Tap again to copy');
   if (copied) {
     $('r-shotlink').hidden = !onReddit();
     fitCard();
-    shotLabelTimer = window.setTimeout(() => { label.textContent = COPY_LABEL; }, 2500);
+    shotLabelTimer = window.setTimeout(() => { label.textContent = copyLabel(); }, 2500);
   }
 };
 $('r-shotpost').onclick = async () => {
   if (!shotLink) return;
   const b = $<HTMLButtonElement>('r-shotpost');
-  b.disabled = true; b.textContent = 'Posting…';
+  b.disabled = true; b.textContent = t('Posting…');
   const ok = await postShotComment(shotLink.id);
-  b.textContent = ok ? 'Posted in the comments ✓' : 'Try again';
+  b.textContent = ok ? t('Posted in the comments ✓') : t('Try again');
   b.disabled = ok;
 };
 
@@ -1357,7 +1390,8 @@ function fastForward(prefix: Shot[]) {
   updateHud();
 }
 /** The shared game's best shot, if it had one worth trying. */
-const bestShot = (s: SharedShot) => (s.pour >= 0 && s.word && s.owner ? { what: wordName(s.word).toLowerCase(), who: NPCS[s.owner].short, word: s.word, owner: s.owner } : null);
+const bestShot = (s: SharedShot) => (s.pour >= 0 && s.word && s.owner && MOMENT_A[s.word]
+  ? { a: MOMENT_A[s.word](), what: MOMENT_NAME[s.word](), who: t(NPCS[s.owner as NpcId].short), word: s.word, owner: s.owner } : null);
 /** Watch the shared game: the whole night, each pour's aim and pull shown, big moments with their show. */
 function watchShot() {
   const s = shared, i = s ? nightIndexFor(s.date) : -1;
@@ -1365,7 +1399,7 @@ function watchShot() {
   replayShots = s.shots;
   loadLevel(i, true);
   shotStage = 'watch';
-  setHint(Number.isFinite(s.score) ? `${s.by}'s night · ${s.score}¢` : `${s.by}'s night`);
+  setHint(Number.isFinite(s.score) ? t("{by}'s night · {score}¢", { by: s.by, score: s.score }) : t("{by}'s night", { by: s.by }));
 }
 /** Try their best shot: the same bar as just before it, one pour. */
 function tryShot() {
@@ -1376,7 +1410,7 @@ function tryShot() {
   closeIntro(true);
   hideCards();
   fastForward(s.shots.slice(0, s.pour));
-  setHint(`Your turn: a ${b.what} for ${b.who}`);
+  setHint(t('Your turn: {what} for {who}', { what: b.a, who: b.who }));
 }
 function playSharedNight() {
   const i = shared ? nightIndexFor(shared.date) : 0;
@@ -1386,7 +1420,7 @@ function showShotStats() {
   const s = shared, el = $('s-stats'), b = s && bestShot(s);
   if (!s || !b) { el.hidden = true; return; }
   el.hidden = false;
-  el.textContent = s.tried ? `${s.tried} tried their ${b.what} · ${s.made} made it` : `Their best shot: a ${b.what} for ${b.who}`;
+  el.textContent = s.tried ? t('{n} tried their {what} · {made} made it', { n: s.tried, what: b.what, made: s.made }) : t('Their best shot: {what} for {who}', { what: b.a, who: b.who });
 }
 /** The card after the replay (their score, play the night or try their best shot), or after your try at the shot. */
 function showShotCard(result: 'watched' | 'made' | 'missed') {
@@ -1394,22 +1428,23 @@ function showShotCard(result: 'watched' | 'made' | 'missed') {
   if (!s) return;
   const L = sim.level, b = bestShot(s);
   $('skip').hidden = true;
-  $('s-night').textContent = `NIGHT ${L.night} · ${L.title.toUpperCase()}`;
+  $('s-night').textContent = nightLine(L);
   const title = $('s-title');
   title.className = `s-stamp${result === 'made' ? ' made' : result === 'missed' ? ' missed' : ''}`;
-  const served = Number.isFinite(s.served) ? (s.served === s.orders ? 'everyone served' : `${s.served} of ${s.orders} served`) : '';
-  title.textContent = result === 'made' ? 'YOU MADE IT!' : result === 'missed' ? 'NOT QUITE' : Number.isFinite(s.score) ? `${s.score}¢` : 'REPLAY';
+  const served = Number.isFinite(s.served) ? (s.served === s.orders ? t('everyone served') : t('{n} of {total} served', { n: s.served, total: s.orders })) : '';
+  title.textContent = result === 'made' ? t('YOU MADE IT!') : result === 'missed' ? t('NOT QUITE') : Number.isFinite(s.score) ? `${s.score}¢` : t('REPLAY');
   $('s-line').textContent = result === 'watched' ? [s.by, served].filter(Boolean).join(' · ')
-    : result === 'made' ? `A ${b?.what} for ${b?.who}, just like ${s.by}.`
-    : `It takes a ${b?.what} for ${b?.who}. Same bar, try again.`;
+    : result === 'made' ? cap(t('{what} for {who}, just like {by}.', { what: b?.a ?? '', who: b?.who ?? '', by: s.by }))
+    : t('It takes {what} for {who}. Same bar, try again.', { what: b?.a ?? '', who: b?.who ?? '' });
   showShotStats();
-  const tryLabel = b ? `Try their ${b.what}` : '';
+  const tryLabel = b ? t('Try their {what}', { what: b.what }) : '';
+  const play = t('Play the night'), again = t('Try again'), watch = t('Watch again');
   const buttons: [string, () => void][] = result === 'made'
-    ? [['Play the night', playSharedNight], ['Try again', tryShot], ['Watch again', watchShot]]
+    ? [[play, playSharedNight], [again, tryShot], [watch, watchShot]]
     : result === 'missed'
-      ? [['Try again', tryShot], ['Watch again', watchShot], ['Play the night', playSharedNight]]
-      : b ? [['Play the night', playSharedNight], [tryLabel, tryShot], ['Watch again', watchShot]]
-        : [['Play the night', playSharedNight], ['Watch again', watchShot], ['', () => {}]];
+      ? [[again, tryShot], [watch, watchShot], [play, playSharedNight]]
+      : b ? [[play, playSharedNight], [tryLabel, tryShot], [watch, watchShot]]
+        : [[play, playSharedNight], [watch, watchShot], ['', () => {}]];
   (['s-main', 's-second', 's-third'] as const).forEach((id, k) => {
     $(id).textContent = buttons[k][0];
     $(id).onclick = buttons[k][1];
@@ -1564,7 +1599,7 @@ function slam(p: NonNullable<typeof pourShow>, word: string) {
   const who: NpcId = p.owner ?? (p.bonus === 'cards' ? 'lavinia' : 'pete');
   const mood = p.bonus === 'cards' && !p.owner ? 'surprised' : 'happy';
   const plus = sim.tips - p.tipsBefore;
-  cutIn(who, mood, '', cutinEl, 1000, { word, plus: plus > 0 ? `+${plus}¢` : '' });
+  cutIn(who, mood, '', cutinEl, 1000, { word: t(word), plus: plus > 0 ? `+${plus}¢` : '' });
 }
 /** H4: one amber word by the ring, only for a real near miss (within a glass-width). */
 function soClose(o: { x: number; y: number; r: number }) {
@@ -1595,10 +1630,12 @@ function lastCall(p: typeof pourShow, then: () => void) {
   const c = canvas.getBoundingClientRect(), b = board.getBoundingClientRect();
   const fever = $('fever');
   fever.style.setProperty('--fx-at', `${c.left - b.left + (x / W) * c.width}px ${c.top - b.top + (y / H) * c.height}px`);
-  $('fever-sub').textContent = word && word !== 'BONUS!' ? word : '';
+  $('fever-sub').textContent = word && word !== 'BONUS!' ? t(word) : '';
   const rain = $('coin-rain');
   rain.innerHTML = reduceMotion.matches ? '' : Array.from({ length: 14 }, (_, i) => `<i style="left:${4 + ((i * 37) % 92)}%;animation-delay:${(i * 0.09).toFixed(2)}s">${COIN_SVG}</i>`).join('');
   fever.hidden = false;
+  fitStamp(fever.querySelector('.fever-stamp b'));
+  fitStamp($('fever-sub'));
   sfx('win');
   buzz([30, 40, 30, 40, 80]);
   window.setTimeout(() => {
@@ -1623,13 +1660,14 @@ function groupPhoto(then: () => void) {
   }).join('');
   $('photo-pic').style.setProperty('--n', String(Math.max(2, row.length)));
   const n = owners.filter(served).length;
-  $('photo-cap').textContent = `NIGHT ${sim.level.night} · ${n === owners.length ? 'EVERYONE SERVED' : `${n} OF ${owners.length} SERVED`}`;
+  $('photo-cap').textContent = n === owners.length ? t('NIGHT {n} · EVERYONE SERVED', { n: sim.level.night })
+    : t('NIGHT {n} · {served} OF {total} SERVED', { n: sim.level.night, served: n, total: owners.length });
   const el = $('photo');
   el.hidden = false;
   let done = false;
-  const finish = () => { if (done) return; done = true; clearTimeout(t); el.hidden = true; el.onclick = null; then(); };
+  const finish = () => { if (done) return; done = true; clearTimeout(timer); el.hidden = true; el.onclick = null; then(); };
   el.onclick = finish;
-  const t = window.setTimeout(finish, 2300);
+  const timer = window.setTimeout(finish, 2300);
 }
 
 function onStatusChange(prev: Status) {
@@ -1673,7 +1711,7 @@ function onStatusChange(prev: Status) {
   if (sim.status === 'won' || sim.status === 'failed' || sim.status === 'out') {
     if (sim.status === 'failed') renderer.setMood('sheriff', 'angry');
     if (mode === 'replay') {
-      setHint('Replay finished.');
+      setHint(t('Replay finished.'));
       resultTimer = window.setTimeout(showResult, 1200);
       return;
     }
@@ -1697,16 +1735,16 @@ let lesson: { shot: number; started: number } | null = null;
 let savedSpin = 0;
 
 function strengthWord(p: number) {
-  return p < 0.3 ? 'gentle' : p < 0.55 ? 'medium' : p < 0.8 ? 'firm' : 'full';
+  return p < 0.3 ? t('gentle') : p < 0.55 ? t('medium') : p < 0.8 ? t('firm') : t('full');
 }
 function showCoach(i: number, total: number, shot: Shot) {
   const o = sim.orders[sim.nextOrder] ?? sim.orders[i];
   // (No spin row: spin left the game, and the rebuilt solutions never use it.)
-  $('coach').innerHTML = `<p class="coach-step">POUR ${i + 1} OF ${total} · ${NPCS[o.owner].short.toUpperCase()}'S ${o.drink.toUpperCase()}</p>
+  $('coach').innerHTML = `<p class="coach-step">${t('POUR {n} OF {total} · {what}', { n: i + 1, total, what: up(whose(o.owner, o.drink)) })}</p>
     <dl class="coach-rows">
-      <div><dt>AIM</dt><dd>Follow the dotted line</dd></div>
-      <div><dt>PULL</dt><dd>${Math.round(shot.power * 100)}% (${strengthWord(shot.power)})</dd></div>
-    </dl>${sim.level.arm ? '<p class="coach-tip">Wait for Pete\'s arm to pull back before you let go.</p>' : ''}`;
+      <div><dt>${t('AIM')}</dt><dd>${t('Follow the dotted line')}</dd></div>
+      <div><dt>${t('PULL')}</dt><dd>${Math.round(shot.power * 100)}% (${strengthWord(shot.power)})</dd></div>
+    </dl>${sim.level.arm ? `<p class="coach-tip">${t("Wait for Pete's arm to pull back before you let go.")}</p>` : ''}`;
   $('coach').hidden = false;
   $('hint').classList.add('fade');
 }

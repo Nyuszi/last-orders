@@ -6,11 +6,13 @@ import portrait from './assets/portraits/dutch-any.webp';
 import sign from './assets/sprites/bar-sign.webp';
 import type { DailyNight } from './daily';
 import { handOffShot } from './reddit';
+import { locale, localize, nightBlurb, nightTitle, t } from './i18n';
 
 const $ = (id: string) => document.getElementById(id)!;
 ($('who') as HTMLImageElement).src = portrait;
 // The saloon's hanging sign is the title (the same art as over the glasses in the game).
 ($('brand-sign') as HTMLImageElement).src = sign;
+localize();
 
 async function getJson<T>(url: string): Promise<T | null> {
   try {
@@ -23,8 +25,8 @@ async function getJson<T>(url: string): Promise<T | null> {
 
 void getJson<DailyNight>('/api/night').then((n) => {
   if (!n?.level) return;
-  $('night').textContent = `NIGHT ${n.level.night} · ${n.level.title.toUpperCase()}`;
-  if (n.level.blurb) $('blurb').textContent = n.level.blurb;
+  $('night').textContent = t('NIGHT {n} · {title}', { n: n.level.night, title: nightTitle(n.level.title).toLocaleUpperCase(locale()) });
+  if (n.level.blurb) $('blurb').textContent = nightBlurb(n.level.blurb);
 });
 
 // Opened from a shared game's link: say whose game it is (the game replays it when it opens).
@@ -35,8 +37,8 @@ if (shotId && /^[a-z0-9]{8}$/.test(shotId)) {
   void getJson<{ by: string; score: number | null }>(`/api/shot?id=${shotId}`).then((s) => {
     if (!s) return;
     $('blurb').textContent = s.score === null || s.score === undefined
-      ? `${s.by} shared their night. Tap to watch the replay, then play it yourself.`
-      : `${s.by} scored ${s.score}¢ tonight. Tap to watch the replay, then try to beat it.`;
+      ? t('{by} shared their night. Tap to watch the replay, then play it yourself.', { by: s.by })
+      : t('{by} scored {score}¢ tonight. Tap to watch the replay, then try to beat it.', { by: s.by, score: s.score });
   });
 }
 

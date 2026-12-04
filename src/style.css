@@ -238,6 +238,15 @@ button.menu-row:active { box-shadow: inset 2px 2px 0 #00000055; }
 }
 .snd-opts button[aria-pressed="true"] { background: var(--brass); color: var(--ink); }
 .snd-opts button:active { box-shadow: inset 2px 2px 0 #00000055; }
+/* Language, inside the menu: a native picker dressed like the sound switches. */
+.lang-row { cursor: pointer; }
+.lang-select {
+  margin-left: auto; height: 32px; padding: 0 26px 0 8px; border: 2px solid var(--ink); border-radius: 0;
+  background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23f2b53a'/%3E%3C/svg%3E") no-repeat right 8px center / 10px 6px;
+  color: var(--cream); font-family: var(--head); font-size: 11px; appearance: none; -webkit-appearance: none;
+  box-shadow: inset -2px -2px 0 #00000055, inset 2px 2px 0 #ffffff14;
+}
+.lang-select option { background: var(--panel); color: var(--cream); }
 
 /* Hover marker: a mouse over an item shows "?"; clicking it explains the item. */
 .qmark {

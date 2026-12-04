@@ -14,7 +14,7 @@ const SLOT_YS = [70, 130, 190, 250, 310, 370, 430];
 /** Minimum gap (world units) between two customers on the same side of the bar. */
 export const MIN_SAME_SIDE_GAP = 72;
 const FAVOURITE: Record<NpcId, Drink> = { sheriff: 'whiskey', dutch: 'beer', twofist: 'rye', pete: 'water', lavinia: 'sarsaparilla' };
-const TITLES = ['Payday', 'Dust storm', 'Card night', 'The long table', 'Rain on the roof', 'Cattle drive', 'Full moon', 'Quiet hour', 'Stagecoach in', 'Fiddle night', 'Hot spell', 'Gold rush', 'Election day', 'Mail day'];
+export const TITLES = ['Payday', 'Dust storm', 'Card night', 'The long table', 'Rain on the roof', 'Cattle drive', 'Full moon', 'Quiet hour', 'Stagecoach in', 'Fiddle night', 'Hot spell', 'Gold rush', 'Election day', 'Mail day'];
 const FLAVOURS = [
   'The stagecoach just pulled in.', 'Somebody hit a seam of silver.', 'The piano player is late again.',
   'It is too hot to argue.', 'The sheriff is in a mood.', 'A drifter is asking about the safe.',

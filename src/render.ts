@@ -3,6 +3,7 @@
 // every pixel stays square. Text is drawn on top at full resolution in a pixel font.
 import type { Drink, Level, NpcId, Side } from './levels';
 import { NPCS } from './levels';
+import { t } from './i18n';
 import { BOWL_R, CUSHION, DRINK_MASS, ENGLISH, GLASS_BOUNCE, GLASS_R, POUR_R, PROP_R, pointInPoly, type Sim, type SimEvent } from './sim';
 import {
   ACE, BOWL, BOWL_PAL, CARDS, GLASS, GLASS_BEER, GLASS_TIPPED, HAT, HAT_PAL, ITEM_PAL, NPC_PAL, NPC_SPRITES,
@@ -347,13 +348,13 @@ export class Renderer {
       if (x < c.x) x -= out; else if (x > c.x + c.w) x += out;
       if (y < c.y) y -= out; else if (y > c.y + c.h) y += out;
       this.crashes.push({ x, y, t: 0, drink: 'whiskey' });
-      this.floats.push({ x, y: y - 16, text: 'CRASH!', life: 40, color: PAL.danger });
+      this.floats.push({ x, y: y - 16, text: t('CRASH!'), life: 40, color: PAL.danger });
       return;
     }
     switch (ev.t) {
       case 'say':
         this.bubbles = this.bubbles.filter((b) => b.npc !== ev.npc);
-        this.bubbles.push({ npc: ev.npc, text: ev.text, life: ev.text === 'zzz' ? 60 : 140 });
+        this.bubbles.push({ npc: ev.npc, text: t(ev.text), life: ev.text === 'zzz' ? 60 : 140 });
         break;
       case 'tip':
         this.burst(ev.x, ev.y, DRINK[ev.drink], 14, 1.6);
@@ -370,30 +371,30 @@ export class Renderer {
       case 'slam':
         this.shake = 8;
         this.burst(ev.x, ev.y, '#c9b49a', 10, 1.2);
-        this.floats.push({ x: ev.x, y: ev.y - 14, text: 'SLAP!', life: 45, color: PAL.amber });
+        this.floats.push({ x: ev.x, y: ev.y - 14, text: t('SLAP!'), life: 45, color: PAL.amber });
         break;
       case 'bank':
         this.burst(ev.x, ev.y, PAL.brassLight, 6, 1.4);
         break;
       case 'thud':
-        this.floats.push({ x: ev.x, y: ev.y, text: 'THUD', life: 34, color: '#cdb894' });
+        this.floats.push({ x: ev.x, y: ev.y, text: t('THUD'), life: 34, color: '#cdb894' });
         break;
       case 'served':
         this.burst(ev.x, ev.y, ev.quality === 3 ? PAL.amber : PAL.cream, ev.quality === 3 ? 18 : 9, 1.4);
-        this.floats.push({ x: ev.x, y: ev.y - 16, text: ev.quality === 3 ? `PERFECT +${ev.tip}c` : `+${ev.tip}c`, life: 70, color: PAL.amber });
+        this.floats.push({ x: ev.x, y: ev.y - 16, text: ev.quality === 3 ? t('PERFECT +{n}c', { n: ev.tip }) : `+${ev.tip}c`, life: 70, color: PAL.amber });
         break;
       case 'bonus':
         this.burst(ev.x, ev.y, PAL.amber, 18, 1.6);
-        this.floats.push({ x: ev.x, y: ev.y - 12, text: 'BONUS', life: 70, color: PAL.amber });
+        this.floats.push({ x: ev.x, y: ev.y - 12, text: t('BONUS'), life: 70, color: PAL.amber });
         if (ev.kind === 'peanuts') this.setMood('pete', 'happy');
         break;
       case 'extra':
         // Below the PERFECT tip, so the two don't overlap.
-        this.floats.push({ x: ev.x, y: ev.y + 4, text: '+1 GLASS', life: 80, color: '#9fe07a' });
+        this.floats.push({ x: ev.x, y: ev.y + 4, text: t('+1 GLASS'), life: 80, color: '#9fe07a' });
         break;
       case 'combo':
         this.burst(ev.x, ev.y, PAL.brassLight, 14, 1.8);
-        this.floats.push({ x: ev.x, y: ev.y - 28, text: `COMBO +${ev.tip}c`, life: 80, color: PAL.amber });
+        this.floats.push({ x: ev.x, y: ev.y - 28, text: t('COMBO +{n}c', { n: ev.tip }), life: 80, color: PAL.amber });
         break;
       default:
         break;
@@ -1374,7 +1375,7 @@ export class Renderer {
     for (const n of L.npcs) {
       if (this.leaving.has(n.id)) continue; // walked out: no name label
       const { x, y } = this.npcPos(n.side, n.y);
-      this.text(NPCS[n.id].name, x, y + 19, n.id === 'pete' ? '#cdb894' : PAL.cream, 'center', 2.6);
+      this.text(t(NPCS[n.id].name), x, y + 19, n.id === 'pete' ? '#cdb894' : PAL.cream, 'center', 2.6);
       if (n.id === 'pete' && this.moods.get('pete') !== 'happy' && !this.peteDreams(L)) {
         const bob = Math.floor(this.frame / 20) % 2;
         this.text('z', x + 12, y - 15 - bob, PAL.cream, 'center', 2.2);
@@ -1407,7 +1408,7 @@ export class Renderer {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = PAL.danger;
-        ctx.fillText('NO RAIL', 0, 0);
+        ctx.fillText(t('NO RAIL'), 0, 0);
         ctx.restore();
       }
     }
@@ -1428,10 +1429,18 @@ export class Renderer {
       const px = this.font(small ? 3 : 3.6, BUBBLE_FONT);
       const maxW = this.canvas.width * 0.62;
       const lines: string[] = [];
+      // Words wrap at spaces; a word too wide for a line (Japanese and Chinese have no spaces)
+      // breaks between its characters instead.
+      const parts: { s: string; space: boolean }[] = [];
       for (const word of b.text.split(' ')) {
+        if (ctx.measureText(word).width <= maxW) parts.push({ s: word, space: true });
+        else Array.from(word).forEach((ch, i) => parts.push({ s: ch, space: i === 0 }));
+      }
+      for (const p of parts) {
         const cur = lines[lines.length - 1];
-        if (cur && ctx.measureText(`${cur} ${word}`).width <= maxW) lines[lines.length - 1] = `${cur} ${word}`;
-        else lines.push(word);
+        const joined = cur === undefined ? p.s : `${cur}${p.space ? ' ' : ''}${p.s}`;
+        if (cur !== undefined && ctx.measureText(joined).width <= maxW) lines[lines.length - 1] = joined;
+        else lines.push(p.s);
       }
       const tw = Math.max(...lines.map((l) => ctx.measureText(l).width));
       const pad = 3 * k;

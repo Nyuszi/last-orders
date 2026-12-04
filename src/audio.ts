@@ -251,12 +251,12 @@ export function mountSoundPanel(panel: HTMLElement, toggle?: HTMLElement) {
     }
   };
   panel.innerHTML = `
-    <div class="snd-row"><span class="snd-label">Music</span><div class="snd-opts">
-      <button type="button" data-snd="music" data-val="on">On</button><button type="button" data-snd="music" data-val="off">Off</button></div></div>
-    <div class="snd-row"><span class="snd-label">Effects</span><div class="snd-opts">
-      <button type="button" data-snd="sfx" data-val="on">On</button><button type="button" data-snd="sfx" data-val="off">Off</button></div></div>${canVibrate ? `
-    <div class="snd-row"><span class="snd-label">Vibration</span><div class="snd-opts">
-      <button type="button" data-snd="vib" data-val="on">On</button><button type="button" data-snd="vib" data-val="off">Off</button></div></div>` : ''}`;
+    <div class="snd-row"><span class="snd-label" data-i18n>Music</span><div class="snd-opts">
+      <button type="button" data-snd="music" data-val="on" data-i18n>On</button><button type="button" data-snd="music" data-val="off" data-i18n>Off</button></div></div>
+    <div class="snd-row"><span class="snd-label" data-i18n>Effects</span><div class="snd-opts">
+      <button type="button" data-snd="sfx" data-val="on" data-i18n>On</button><button type="button" data-snd="sfx" data-val="off" data-i18n>Off</button></div></div>${canVibrate ? `
+    <div class="snd-row"><span class="snd-label" data-i18n>Vibration</span><div class="snd-opts">
+      <button type="button" data-snd="vib" data-val="on" data-i18n>On</button><button type="button" data-snd="vib" data-val="off" data-i18n>Off</button></div></div>` : ''}`;
   panel.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-snd]');
     if (!b) return;
