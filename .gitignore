@@ -22,3 +22,9 @@ art/new/
 calendar/parts-gen3/
 calendar/parts-gen4/
 calendar/parts-v2/
+
+# Demo video recordings (scripts/video)
+scripts/video/out/
+scripts/video/out-*.json
+scripts/video/p*.json
+submission/*.mp4

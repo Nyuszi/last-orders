@@ -281,6 +281,18 @@ export class Renderer {
     this.canvas.style.height = `${this.canvas.height / dpr}px`;
   }
 
+  /** Canvas pixels cut off at each side (on phones the page clips the empty floor at the edges). */
+  private hiddenEdge = 0;
+  /** How many CSS pixels of the canvas the page hides at each side, so bubbles stay in view. */
+  setHiddenEdge(cssPx: number) {
+    this.hiddenEdge = Math.max(0, cssPx) * Math.min(window.devicePixelRatio || 1, 4);
+  }
+  /** A bubble's left edge, moved inward so the whole bubble (width `w`) shows. */
+  private inView(bx: number, w: number) {
+    const k = this.k;
+    return Math.max(this.hiddenEdge + k, Math.min(this.canvas.width - this.hiddenEdge - w - k, bx));
+  }
+
   /** Shake the bar for a few frames: `amp` buffer pixels (Pete's slap is 1; the big wins are 2). */
   kick(frames: number, amp = 2) {
     this.shake = Math.max(this.shake, frames);
@@ -1344,7 +1356,7 @@ export class Renderer {
     const pad = 2;
     const w = (img.width + pad * 2) * k, h = (img.height + pad * 2) * k;
     let bx = Math.round(x - (img.width + pad * 2) / 2) * k;
-    bx = Math.max(k, Math.min(this.canvas.width - w - k, bx));
+    bx = this.inView(bx, w);
     const by = (y - 19 - bob) * k - h;
     ctx.fillStyle = PAL.ink;
     ctx.fillRect(bx - k, by - k, w + 2 * k, h + 2 * k);
@@ -1448,7 +1460,7 @@ export class Renderer {
       const w = Math.ceil((tw + pad * 2) / k) * k, h = Math.ceil((lineH * lines.length + pad * 1.2) / k) * k;
       const { x, y } = this.npcPos(n.side, n.y);
       let bx = x * k - w / 2;
-      bx = Math.max(k, Math.min(this.canvas.width - w - k, Math.round(bx / k) * k));
+      bx = this.inView(Math.round(bx / k) * k, w);
       const by = (y - 19) * k - h;
       ctx.fillStyle = PAL.ink;
       ctx.fillRect(bx - k, by - k, w + 2 * k, h + 2 * k);

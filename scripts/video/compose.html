@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Last Orders: demo video editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Pixelify+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>html, body { margin: 0; background: #000; } canvas { display: block; width: 540px; height: 960px; }</style>
+</head>
+<body>
+<!-- Renders the demo video from scripts/video/out (capture.mjs) and records it as MP4.
+     Open with ?preview to watch it in a browser without recording. -->
+<canvas id="v" width="1080" height="1920"></canvas>
+<script type="module" src="./compose.js"></script>
+</body>
+</html>

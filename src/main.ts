@@ -688,6 +688,8 @@ function fit() {
   const k = cw / PW;
   board.style.setProperty('--fk', `${k}px`);
   board.style.setProperty('--fx', `${(board.clientWidth - cw) / 2 + 4 * k}px`);
+  // Speech bubbles stay inside the part of the bar the board shows.
+  renderer.setHiddenEdge((cw - board.clientWidth) / 2);
   sizeGlasses();
   if (landscape.matches) sizeShelf();
   // Keep the one-time cards on their things when the bar is resized.
@@ -1079,8 +1081,29 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'Space' && charging?.by === 'space') { e.preventDefault(); shootCharged(0.1); }
 });
 
+/** Development only: the demo video's autopilot. It turns the aim and pulls the tap on screen like
+ * a player, then pours exactly `angle` and `power` through the normal play code. */
+let autopilot: { from: number; to: number; power: number; t0: number; aimMs: number; pullMs: number; done: () => void } | null = null;
+function runAutopilot(now: number) {
+  const a = autopilot!;
+  const ease = (k: number) => { const x = Math.min(1, Math.max(0, k)); return x * x * (3 - 2 * x); };
+  const t = now - a.t0;
+  aimAngle = a.from + (a.to - a.from) * ease(t / a.aimMs);
+  if (t < a.aimMs) { aimTick(); return; }
+  if (!charging) { charging = { by: 'tap', started: now, y0: 0 }; pullStep = 0; tapEl.classList.add('grab'); sfx('tapGrab'); }
+  charge = a.power * ease((t - a.aimMs) / a.pullMs);
+  pullTick();
+  showPower(charge, false);
+  if (t < a.aimMs + a.pullMs + 250) return;
+  aimAngle = a.to; charge = a.power;
+  autopilot = null;
+  shootCharged(0);
+  a.done();
+}
+
 /** Called every frame: turn the aim, slide the tap down while Space is held, and show the guideline. */
 function updatePoolControls(dt: number, now: number) {
+  if (autopilot) runAutopilot(now);
   if (turning) { aimAngle = clampAngle(aimAngle + turning * TURN_SPEED * (fine ? 0.25 : 1) * (dt / 1000)); aimTick(); }
   if (charging?.by === 'space') { charge = Math.min(1, (now - charging.started) / CHARGE_MS); pullTick(); showPower(charge, false); }
   // Feel the weight of the pull: the phone hums harder the further the tap is down.
@@ -1854,7 +1877,18 @@ function frame(now: number) {
   sim: () => sim,
   aim: () => aimAngle,
   // Development only: show a board or the card without Reddit (layout checks).
-  ...(import.meta.env.DEV ? { board: (b: Board) => showBoard(b), boardLoading: () => showBoardLoading(), result: () => showResult(), record: () => { recorded = [...sim.shots]; } } : {}),
+  ...(import.meta.env.DEV ? {
+    board: (b: Board) => showBoard(b), boardLoading: () => showBoardLoading(), result: () => showResult(), record: () => { recorded = [...sim.shots]; },
+    // The demo video's autopilot: one pour, aimed and pulled on screen (resolves once poured).
+    pour: (angle: number, power: number, aimMs = 900, pullMs = 650) => new Promise<void>((done) => {
+      if (introOpen) closeIntro(true);
+      if (shownCards.length) hideCards(true);
+      $('hint').classList.add('fade');
+      // The exact angle (no clamping round trip), so the pour matches the planned one bit for bit.
+      autopilot = { from: aimAngle, to: angle, power, t0: performance.now(), aimMs, pullMs, done };
+    }),
+    status: () => sim.status,
+  } : {}),
   demo: () => demo && { shot: demo.i, fired: demo.fired, status: demo.sim.status, glasses: demo.sim.glasses?.map((g) => g.body ? [Math.round(g.body.position.x), Math.round(g.body.position.y), g.role] : null) },
 };
 
