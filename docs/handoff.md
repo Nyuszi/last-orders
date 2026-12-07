@@ -163,6 +163,49 @@ A short Q&A chat; nothing was built or changed in the code.
 - Exact versions not written elsewhere (from `package.json`): `@devvit/web` and `devvit` 0.15.4 (pinned), `matter-js` 0.20.0, `express` 5.3.0, `vite` ^8.3.8, `typescript` ^7.0.2, `esbuild` 0.28.2, server target `node22`.
 - No contradictions with this file or the brief found.
 
+## From the setup, Reddit launch and playtest-fixes chat (20 Nov – 7 Dec 2026)
+
+The first chat on the user's PC: setup, first Reddit upload, Devpost draft, GitHub repo, and the first round of friends' playtest fixes. Later chats built on all of it; check the code for the current state.
+
+### Built or changed
+- Setup: Node 24.22.3 installed from the nodejs.org MSI (`winget` is not on this PC). Node 20 broke the build (TypeScript 7 bin) and the `tests/*.test.ts` glob in `npm test`. Fixed absolute `/home/user/...` imports in `scripts/research/*.ts`.
+- App renamed `last-orders` → `last-orders-saloon` (name taken). The first upload auto-created r/last_orders_saloo_dev **as private**; the user made it public on 22 Nov.
+- Layout: inline post is a launch card (`splash.html`, entrypoint `default`); Play opens the game in Reddit's expanded view (entrypoint `game`, `requestExpandedMode`). Desktop: side column + full-height bar; phones: one-line header, one-row orders, meter in the bottom bar, empty floor edges cropped (`FLOOR_CROP`).
+- Server fixes: share comments keep line breaks; "calendar status" counted 0 days before Dec 1 (`daysLeft`); shares name the player (`— poured by **name**`, bold, not `u/name`, so no mention ping). `permissions.journeys: true` added.
+- Gameplay fixes from friends' first playtest (commits `6d0560f`, `4df3022`, `2f68378`, `ee1c93a`): longer pull + dead zone + smoothed aim, cancel by sliding back, sheriff warns once before walking out (`hatWarned`), how-to overlay that blocks the first tap and plays a real demo pour on a copy of the bar, item labels, "?" toggle, spin hidden on phones, bonus-only pours log 🥜/🃏 not ❌ (`tests/bonus.test.ts`), meter display-only.
+- Content: 24 rotating intro scene lines picked at serve time (`sceneFor`/`withScene` in `src/daily.ts`, `tests/daily.test.ts`), so stored calendar maps and hashes stay untouched. "Tonight: N bartenders" text removed from the cards (stats still recorded).
+- Art: 7 missing portraits + sheriff redrawn with brown hair and mustache, same poses (`8620406`). Portraits load automatically from `src/assets/portraits/*.webp`. Python-free cut-out tool `art/cutout-server.mjs` + `art/cutout.html` (launch config `cutout`); `art/gallery-fix.html` repainted the sheriff in the Devpost cover/regulars images.
+- Sprite tooling: `scripts/sprite-sheet.ts` writes `art/sprite-sheet.svg`, `art/sprite-prompts.html`, `art/SPRITE_PROMPTS.md` and `art/sprite-refs/*-ref.png`; `art/sprite-preview.html` shows a new sprite at game size. `smoothShaded` is exported from `src/render.ts` for the refs.
+- GitHub repo `Nyuszi/last-orders` created (public). Devpost draft filled, captions rewritten in a casual voice, Feedback Awards opt-in ticked.
+- 11 Google Calendar reminders (21 Nov – 17 Dec) in the user's calendar; dates match the original plan, not later changes.
+
+### Decisions and why
+- Keep the chunky pixel style. A high-res top-down sheriff was mocked up in the game and clashed with the other art; a straight-down view hid the face. New sprite prompts redraw a blown-up reference of the current sprite on the same grid, because words alone made Gemini draw portraits.
+- Sheriff has no hat in his bar sprite: his hat lies on the bar as its own item.
+- UI fixes never touch physics, so every tested calendar map stays valid.
+- Uploaded + installed versions stay live with the PC off; `devvit playtest` stops when the PC restarts.
+
+### Unfinished or untested
+- Sprite redraw: handed to a side session (`sprite-redraw`); two rejected sheriff tries are in `art/new-sprites/`. Check what it shipped.
+- Physics only checked in Chrome and Android Chrome; Safari/Firefox not checked in this chat.
+- The old Phoenix-Wright-like sheriff is still in the first commit's history on GitHub. Old portrait backups are local only (`art/new/out/`, gitignored).
+- `.gitignore` keeps `PLAN.md`, `submission/CHECKLIST.md`, `art/PORTRAIT_PROMPTS.md`, `art/MISSING_PORTRAITS.md` out of the public repo (they discuss the IP resemblance).
+
+### Preferences learned
+- Show a mockup in the real game before any style change; the user judges by eye.
+- "Commit and push" after each change; often "push it to Reddit" = upload + install.
+- Reddit display name stays "nyuszi"; no work on making the account look less like a bot.
+- Wants copy-paste prompts with nothing to fill in.
+
+### Gotchas
+- Images the user sends **while a turn is running** arrive only as pictures, not files; ask them to resend between turns or save into the folder.
+- Sharing or stats tests must be logged in: a logged-out view sends no `userId`/`username` (looked like a bug).
+- The built-in browser's emulated window resize fires no `resize` event; dispatch one by hand when testing layout.
+- `curl` to reddit.com JSON is blocked too (bot wall), not only the browsers.
+
+### Contradictions with this file
+- "Status" says the subreddit is "a private test sub": it is public since 22 Nov (created private by Devvit).
+
 ## From the sound design chat (24 Nov 2026)
 
 Commit `d011aad` (sound). Later chats built on top (vibration, menu), so check the current code for exact placement.
