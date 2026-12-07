@@ -154,3 +154,11 @@ Commits `9540467`, `e791bc3`, `f2b0222`, `0fac11c`, `d2343ac`, `fd26254`, `86ea9
 - The built-in browser pane runs no animation frames while hidden: show the pane before testing anything animated.
 - `window.__lastOrders` also has `aim()` (current aim angle), missing from the hook list above.
 - On 26 Nov the full `npm test` took over 10 min: the "two weeks of daily maps" test also proves combos. The "~5 min" above may be newer.
+
+## From the stack questions chat (26 Nov – 7 Dec 2026)
+
+A short Q&A chat; nothing was built or changed in the code.
+
+- Answered "what framework and language": TypeScript, no game engine. Devvit Web, hand-written Canvas 2D (`src/render.ts`), Matter.js physics (`src/sim.ts`), Vite + esbuild, Express server, tests on Node's built-in runner via `tsx`. Matches the Stack section of `docs/brief.md`.
+- Exact versions not written elsewhere (from `package.json`): `@devvit/web` and `devvit` 0.15.4 (pinned), `matter-js` 0.20.0, `express` 5.3.0, `vite` ^8.3.8, `typescript` ^7.0.2, `esbuild` 0.28.2, server target `node22`.
+- No contradictions with this file or the brief found.
