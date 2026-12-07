@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "Đang tạo liên kết…",
   "Link copied ✓": "Đã sao chép liên kết ✓",
   "Tap again to copy": "Chạm lần nữa để sao chép",
-  "Post it in the comments": "Đăng vào bình luận",
   "Posting…": "Đang đăng…",
   "Posted in the comments ✓": "Đã đăng vào bình luận ✓",
   "Perfect pour": "Rót hoàn hảo",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "Dutch và Two-Fist muốn uống. Cảnh sát trưởng đang theo dõi.",
   "Pete's clock": "Đồng hồ của Pete",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "Lão Pete ngủ gật chống khuỷu tay. Khi khuỷu tay trượt, cánh tay lão quét ngang quầy.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "Bình luận kết quả",
+  "Comment the replay link": "Bình luận liên kết xem lại",
+  "Post a comment as you?": "Đăng bình luận bằng tài khoản của bạn?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "Bình luận sẽ nằm dưới bình luận được ghim, từ tài khoản u/{name} của bạn. Ai cũng xem được và bạn có thể xóa bất cứ lúc nào.",
+  "Post as u/{name}": "Đăng với tên u/{name}",
+  "Cancel": "Hủy",
 } satisfies Dict;

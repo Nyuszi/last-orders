@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "Tworzę link…",
   "Link copied ✓": "Link skopiowany ✓",
   "Tap again to copy": "Dotknij ponownie, by skopiować",
-  "Post it in the comments": "Opublikuj w komentarzach",
   "Posting…": "Publikuję…",
   "Posted in the comments ✓": "Opublikowano w komentarzach ✓",
   "Perfect pour": "Idealne podanie",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "Dutch i Two-Fist chcą się napić. Szeryf patrzy.",
   "Pete's clock": "Zegar Pete'a",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "Stary Pete drzemie oparty na łokciu. Gdy ten się ześlizgnie, jego ręka klepie w bar.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "Skomentuj mój wynik",
+  "Comment the replay link": "Skomentuj link do powtórki",
+  "Post a comment as you?": "Opublikować komentarz jako ty?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "Pojawi się pod przypiętym komentarzem, z twojego konta u/{name}. Każdy może go zobaczyć i możesz go usunąć w każdej chwili.",
+  "Post as u/{name}": "Opublikuj jako u/{name}",
+  "Cancel": "Anuluj",
 } satisfies Dict;

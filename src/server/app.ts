@@ -95,21 +95,51 @@ app.get('/api/stats', async (_req, res) => {
   res.json(await statsFor(postDate(), context.userId));
 });
 
-/** "Share my result": the player's own spoiler-free summary, as a reply to the night's pinned comment. */
+// ---------------- Score comments ----------------
+// Reddit's rules for game scores: a comment is only posted after the player presses a button that
+// says so, it is posted from the player's own account, and it is a reply to the post's one
+// stickied comment (never a top-level comment), where it's easy to report or delete.
+
+const PIN_TEXT = '**Scores go here.** Finish the night, then tap *Comment my result* on the result card. It posts a reply here from your own account. No spoilers, just your pours and tries.';
+
+/** The post's stickied score comment. Made now if it's missing (an older post, or a pin that
+ * failed when the night was posted), so a score never ends up as a top-level comment. */
+async function scorePin(postId: string): Promise<string | null> {
+  const k = `pin:post:${postId}`;
+  const known = await redis.get(k);
+  if (known) return known;
+  // Nights posted before pins were kept per post keep theirs under the date.
+  const date = postDate();
+  if ((await redis.get(key.post(date))) === postId) {
+    const old = await redis.get(`pin:${date}`);
+    if (old) { await redis.set(k, old); return old; }
+  }
+  try {
+    const pin = await reddit.submitComment({ id: postId as `t3_${string}`, text: PIN_TEXT, runAs: 'APP' });
+    await pin.distinguish(true);
+    await redis.set(k, pin.id);
+    return pin.id;
+  } catch (e) {
+    console.error('could not make the score comment', e);
+    return null;
+  }
+}
+
+/** Who the player is, so the game can say whose account a comment comes from before posting. */
+app.get('/api/me', async (_req, res) => {
+  res.json({ username: context.username ?? (await reddit.getCurrentUsername().catch(() => undefined)) ?? null });
+});
+
+/** "Comment my result": the player's own spoiler-free summary, as a reply to the stickied score comment. */
 app.post('/api/share', async (req, res) => {
   const text = String((req.body as { text?: string }).text ?? '').slice(0, 600);
   // Only the game's own share format is accepted, so this can't be used to post arbitrary text.
   if (!/^LAST ORDERS · Night \d+/.test(text)) { res.status(400).json({ error: 'not a Last Orders result' }); return; }
-  const date = postDate();
-  const parent = (await redis.get(`pin:${date}`)) ?? context.postId;
-  if (!parent) { res.status(400).json({ error: 'no post' }); return; }
+  const parent = context.postId && (await scorePin(context.postId));
+  if (!parent) { res.status(503).json({ error: 'no score comment to reply to' }); return; }
   // Reddit markdown joins single newlines into one line; two trailing spaces force a line break.
-  // Until the app is approved, Reddit posts "as the user" comments from the app account, so the
-  // comment names the player itself. Plain bold name, not u/name, so nobody gets a mention ping.
-  const name = context.username ?? (await reddit.getCurrentUsername().catch((e) => { console.error('getCurrentUsername failed', e); return undefined; }));  const lines = text.split('\n').map((l) => l.trimEnd());
-  if (name) lines.push(`— poured by **${name.replace(/[*_~`\\]/g, (c) => '\\' + c)}**`);
-  const body = lines.join('  \n');
-  const comment = await reddit.submitComment({ id: parent as `t1_${string}` | `t3_${string}`, text: body, runAs: 'USER' });
+  const body = text.split('\n').map((l) => l.trimEnd()).join('  \n');
+  const comment = await reddit.submitComment({ id: parent as `t1_${string}`, text: body, runAs: 'USER' });
   res.json({ ok: true, id: comment.id });
 });
 
@@ -144,18 +174,20 @@ app.post('/api/shot', async (req, res) => {
   res.json({ id, url: shotLink(id) });
 });
 
-/** "Post it in the comments": the replay's link as a reply to the night's pinned comment. */
+/** "Comment the replay link": the replay's link as a reply to the stickied score comment. With
+ * `preview`, only answers the exact text, so the game can show it before the player confirms. */
 app.post('/api/shot/comment', async (req, res) => {
-  const shot = await getShot(redis, (req.body as { id?: unknown }).id);
+  const b = req.body as { id?: unknown; preview?: unknown };
+  const shot = await getShot(redis, b.id);
   const url = shot && shotLink(shot.id);
   if (!shot || !url) { res.status(404).json({ error: 'no such shot' }); return; }
-  const parent = (await redis.get(`pin:${shot.date}`)) ?? context.postId;
-  if (!parent) { res.status(400).json({ error: 'no post' }); return; }
-  const name = shot.by.replace(/[*_~`\\[\]]/g, (c) => '\\' + c);
   const how = shot.served === shot.orders ? 'everyone served' : `${shot.served} of ${shot.orders} served`;
-  // Plain bold name, not u/name, so nobody gets a mention ping.
-  const text = `**${name}** played Night ${nightNumber(shot.date)}: ${shot.score}¢, ${how}. Can you beat it?  \n[Watch the replay](${url})`;
-  const comment = await reddit.submitComment({ id: parent as `t1_${string}` | `t3_${string}`, text, runAs: 'USER' });
+  // Written by the player, from their own account: first person, no name.
+  const text = `I played Night ${nightNumber(shot.date)}: ${shot.score}¢, ${how}. Can you beat it?  \n[Watch my replay](${url})`;
+  if (b.preview) { res.json({ text }); return; }
+  const parent = context.postId && (await scorePin(context.postId));
+  if (!parent) { res.status(503).json({ error: 'no score comment to reply to' }); return; }
+  const comment = await reddit.submitComment({ id: parent as `t1_${string}`, text, runAs: 'USER' });
   res.json({ ok: true, id: comment.id });
 });
 
@@ -189,9 +221,10 @@ async function postNight(date: string): Promise<string | null> {
     });
     await redis.set(key.post(date), post.id);
     try {
-      const pin = await reddit.submitComment({ id: post.id, text: `**Share your night here.** Finish the night, then tap *Share* on the result card. No spoilers, just your pours and tries.`, runAs: 'APP' });
+      const pin = await reddit.submitComment({ id: post.id, text: PIN_TEXT, runAs: 'APP' });
       await pin.distinguish(true);
       await redis.set(`pin:${date}`, pin.id);
+      await redis.set(`pin:post:${post.id}`, pin.id);
     } catch (e) {
       console.error('could not pin the share comment', e);
     }

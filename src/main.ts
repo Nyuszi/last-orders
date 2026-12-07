@@ -3,7 +3,7 @@ import { Renderer, W, H, PW, type Aim } from './render';
 import { SERVE_REACH, Sim, STEP_MS, pointInPoly, type Shot, type SimEvent, type Status } from './sim';
 import { SOLUTIONS } from './solutions';
 import { fetchNight, requestedDate } from './daily';
-import { detectReddit, fetchBoard, fetchShot, journey, onReddit, postShotComment, reportAttempt, reportResult, shareResult, shareShot, sharedShotId, type Board, type BoardRow, type SharedShot } from './reddit';
+import { detectReddit, fetchBoard, fetchMe, fetchShot, journey, onReddit, postShotComment, previewShotComment, reportAttempt, reportResult, shareResult, shareShot, sharedShotId, type Board, type BoardRow, type SharedShot } from './reddit';
 import { bestMoment, madeShot, type MomentWord } from './moments';
 import { FINISH_BONUS, nightScore, servedEveryone } from './score';
 import { buzz, hum, stopHum, sfx, mountSoundPanel, type SfxId } from './audio';
@@ -1277,11 +1277,11 @@ function showResult() {
   $('r-shot-label').textContent = copyLabel();
   $<HTMLButtonElement>('r-shot').disabled = false;
   $('r-shotlink').hidden = true;
-  $('r-shotpost').textContent = t('Post it in the comments');
+  $('r-shotpost').textContent = t('Comment the replay link');
   $<HTMLButtonElement>('r-shotpost').disabled = false;
   shotLink = null;
   $('r-share').hidden = watchingSolution;
-  $('r-share-label').textContent = t('Share');
+  $('r-share-label').textContent = onReddit() && isDaily() ? t('Comment my result') : t('Share');
   $<HTMLButtonElement>('r-share').disabled = false;
   const counts = mode === 'play' && isDaily();
   // On Reddit the board is on its way: its place on the card is kept from the start, so the card
@@ -1304,10 +1304,15 @@ function showResult() {
   $('r-retry').focus({ preventScroll: true });
 }
 
-// Share: on Reddit it posts your spoiler-free line as a comment; elsewhere it copies it.
+// On Reddit: "Comment my result" posts your spoiler-free line from your account, after you've seen
+// it and said yes (confirmComment). Elsewhere: "Share" copies it.
 $('r-share').onclick = async () => {
   const btn = $<HTMLButtonElement>('r-share'), label = $('r-share-label');
   if (onReddit() && isDaily()) {
+    btn.disabled = true;
+    const name = await fetchMe();
+    btn.disabled = false;
+    if (!name || !(await confirmComment(shareText(), name))) { if (!name) label.textContent = t('Try again'); return; }
     btn.disabled = true; label.textContent = t('Sharing…');
     const ok = await shareResult(shareText());
     if (ok) journey.share();
@@ -1395,11 +1400,42 @@ $('r-shot').onclick = async () => {
 $('r-shotpost').onclick = async () => {
   if (!shotLink) return;
   const b = $<HTMLButtonElement>('r-shotpost');
+  const label = b.textContent;
+  b.disabled = true;
+  const [text, name] = await Promise.all([previewShotComment(shotLink.id), fetchMe()]);
+  b.disabled = false;
+  if (!text || !name) { b.textContent = t('Try again'); return; }
+  if (!(await confirmComment(text, name))) { b.textContent = label; return; }
   b.disabled = true; b.textContent = t('Posting…');
   const ok = await postShotComment(shotLink.id);
   b.textContent = ok ? t('Posted in the comments ✓') : t('Try again');
   b.disabled = ok;
 };
+
+// ---------------- Before anything is posted from the player's account ----------------
+// Reddit's rule for score comments: only after a button that says so, and the player sees exactly
+// what will appear, where, and under which name. This sheet shows all three and waits for a yes.
+function confirmComment(text: string, name: string): Promise<boolean> {
+  const sheet = $('confirm'), scrim = $('confirm-scrim');
+  $('confirm-title').textContent = t('Post a comment as you?');
+  $('confirm-text').textContent = text.replace(/ {2}\n/g, '\n');
+  $('confirm-note').textContent = t('It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.', { name });
+  $('confirm-go').textContent = t('Post as u/{name}', { name });
+  $('confirm-no').textContent = t('Cancel');
+  sheet.hidden = false; scrim.hidden = false;
+  sfx('open');
+  $('confirm-go').focus({ preventScroll: true });
+  return new Promise((done) => {
+    const close = (yes: boolean) => {
+      sheet.hidden = true; scrim.hidden = true;
+      $('confirm-go').onclick = null; $('confirm-no').onclick = null; scrim.onpointerdown = null;
+      done(yes);
+    };
+    $('confirm-go').onclick = () => close(true);
+    $('confirm-no').onclick = () => close(false);
+    scrim.onpointerdown = (e) => { e.preventDefault(); close(false); };
+  });
+}
 
 /** Plays pours at once (no show), so the bar stands exactly as it did after them. */
 function fastForward(prefix: Shot[]) {

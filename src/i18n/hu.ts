@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "Készül a link…",
   "Link copied ✓": "Link másolva ✓",
   "Tap again to copy": "Koppints újra a másoláshoz",
-  "Post it in the comments": "Küldd be kommentben",
   "Posting…": "Küldés…",
   "Posted in the comments ✓": "Beküldve kommentben ✓",
   "Perfect pour": "Tökéletes csúsztatás",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "Dutch és Two-Fist inni akar. A seriff figyel.",
   "Pete's clock": "Pete órája",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "Az öreg Pete a könyökén szundikál. Ha megcsúszik, a karja végigcsap a pulton.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "Eredmény kommentelése",
+  "Comment the replay link": "Visszajátszás linkjének kommentelése",
+  "Post a comment as you?": "Kommentet írsz a saját nevedben?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "A kitűzött komment alá kerül, a fiókodból: u/{name}. Bárki láthatja, és bármikor törölheted.",
+  "Post as u/{name}": "Közzététel: u/{name}",
+  "Cancel": "Mégse",
 } satisfies Dict;

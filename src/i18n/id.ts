@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "Membuat tautan…",
   "Link copied ✓": "Tautan disalin ✓",
   "Tap again to copy": "Ketuk lagi untuk menyalin",
-  "Post it in the comments": "Kirim ke komentar",
   "Posting…": "Mengirim…",
   "Posted in the comments ✓": "Terkirim ke komentar ✓",
   "Perfect pour": "Tuangan sempurna",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "Dutch dan Two-Fist mau minum. Sherif mengawasi.",
   "Pete's clock": "Jam Pete",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "Pete Tua terkantuk bertopang siku. Saat sikunya tergelincir, lengannya menampar meja bar.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "Komentari hasilku",
+  "Comment the replay link": "Komentari tautan tayangan ulang",
+  "Post a comment as you?": "Kirim komentar atas namamu?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "Komentar ini muncul di bawah komentar yang disematkan, dari akunmu u/{name}. Semua orang bisa melihatnya, dan kamu bisa menghapusnya kapan saja.",
+  "Post as u/{name}": "Kirim sebagai u/{name}",
+  "Cancel": "Batal",
 } satisfies Dict;

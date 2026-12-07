@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "正在生成链接…",
   "Link copied ✓": "链接已复制 ✓",
   "Tap again to copy": "再点一次复制",
-  "Post it in the comments": "发到评论区",
   "Posting…": "发送中…",
   "Posted in the comments ✓": "已发到评论区 ✓",
   "Perfect pour": "完美出杯",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "达奇和双拳想喝一杯。警长在盯着。",
   "Pete's clock": "皮特的钟",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "老皮特撑着胳膊肘打盹。胳膊肘一滑，手臂就拍过吧台。",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "评论我的成绩",
+  "Comment the replay link": "评论回放链接",
+  "Post a comment as you?": "以你的身份发表评论？",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "它会作为置顶评论的回复，从你的账号 u/{name} 发出。所有人都能看到，你可以随时删除。",
+  "Post as u/{name}": "以 u/{name} 发布",
+  "Cancel": "取消",
 } satisfies Dict;

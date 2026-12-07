@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "Se creează linkul…",
   "Link copied ✓": "Link copiat ✓",
   "Tap again to copy": "Atinge din nou pentru copiere",
-  "Post it in the comments": "Postează în comentarii",
   "Posting…": "Se postează…",
   "Posted in the comments ✓": "Postat în comentarii ✓",
   "Perfect pour": "Servire perfectă",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "Dutch și Two-Fist vor să bea. Șeriful privește.",
   "Pete's clock": "Ceasul lui Pete",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "Bătrânul Pete ațipește sprijinit în cot. Când cotul alunecă, brațul lui plesnește tejgheaua.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "Comentează rezultatul meu",
+  "Comment the replay link": "Comentează linkul reluării",
+  "Post a comment as you?": "Publici un comentariu în numele tău?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "Apare sub comentariul fixat, din contul tău u/{name}. Oricine îl poate vedea și îl poți șterge oricând.",
+  "Post as u/{name}": "Publică drept u/{name}",
+  "Cancel": "Anulează",
 } satisfies Dict;

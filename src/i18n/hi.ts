@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "लिंक बन रहा है…",
   "Link copied ✓": "लिंक कॉपी हुआ ✓",
   "Tap again to copy": "कॉपी करने के लिए फिर टैप करें",
-  "Post it in the comments": "कमेंट में पोस्ट करें",
   "Posting…": "पोस्ट हो रहा है…",
   "Posted in the comments ✓": "कमेंट में पोस्ट हुआ ✓",
   "Perfect pour": "परफ़ेक्ट सर्व",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "डच और टू-फ़िस्ट को ड्रिंक चाहिए। शेरिफ़ देख रहा है।",
   "Pete's clock": "पीट की घड़ी",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "बूढ़ा पीट कोहनी के सहारे ऊँघ रहा है। कोहनी फिसली तो उसका हाथ बार पर थप्पड़ मारता है।",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "अपना नतीजा कमेंट करें",
+  "Comment the replay link": "रीप्ले लिंक कमेंट करें",
+  "Post a comment as you?": "अपने नाम से कमेंट पोस्ट करें?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "यह पिन किए गए कमेंट के नीचे, आपके अकाउंट u/{name} से जाएगा। सभी इसे देख सकते हैं, और आप इसे कभी भी हटा सकते हैं।",
+  "Post as u/{name}": "u/{name} के रूप में पोस्ट करें",
+  "Cancel": "रद्द करें",
 } satisfies Dict;

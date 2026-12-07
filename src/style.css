@@ -557,3 +557,14 @@ button.menu-row:active { box-shadow: inset 2px 2px 0 #00000055; }
 .r-shotlink button { width: 100%; height: 32px; background: transparent; color: var(--cream); border: 2px solid var(--line); font-family: var(--head); font-size: 10px; }
 .r-shotlink button:disabled { opacity: 0.7; }
 
+
+/* The confirm sheet before a comment is posted from the player's account. */
+.confirm { z-index: 33; }
+#confirm-scrim { z-index: 32; }
+.confirm-title { margin: 0; font-family: var(--head); font-weight: 700; font-size: 14px; color: var(--amber); }
+.confirm-text { margin: 0; max-height: 30vh; overflow: auto; padding: 10px 12px; background: var(--ink); border: 2px dashed var(--line);
+  font-family: var(--body); font-size: 13px; line-height: 1.45; color: var(--cream); white-space: pre-wrap; word-break: break-word; }
+.confirm-note { margin: 0; font-family: var(--body); font-size: 13px; line-height: 1.4; color: var(--cream); opacity: 0.85; }
+.confirm .menu-row { justify-content: center; }
+/* The username must show exactly as it is: the pixel title font only has capitals. */
+#confirm-go { font-family: var(--body); text-transform: none; }

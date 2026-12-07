@@ -50,6 +50,16 @@ export function reportResult(r: { tries: number; won: boolean; pours: number; ti
   return reddit ? call<NightStats>('/api/result', r) : Promise.resolve(null);
 }
 
+/** The player's Reddit username (null when logged out), for "Post as u/…". */
+export async function fetchMe(): Promise<string | null> {
+  return reddit ? (await call<{ username: string | null }>('/api/me'))?.username ?? null : null;
+}
+
+/** The exact text "Comment the replay link" would post, shown before the player confirms. */
+export async function previewShotComment(id: string): Promise<string | null> {
+  return reddit ? (await call<{ text: string }>('/api/shot/comment', { id, preview: true }))?.text ?? null : null;
+}
+
 export async function shareResult(text: string): Promise<boolean> {
   return !!(await call<{ ok: boolean }>('/api/share', { text }))?.ok;
 }

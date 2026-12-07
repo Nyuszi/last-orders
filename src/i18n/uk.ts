@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "Створюю посилання…",
   "Link copied ✓": "Посилання скопійовано ✓",
   "Tap again to copy": "Торкнись ще раз, щоб скопіювати",
-  "Post it in the comments": "Опублікувати в коментарях",
   "Posting…": "Публікую…",
   "Posted in the comments ✓": "Опубліковано в коментарях ✓",
   "Perfect pour": "Ідеальна подача",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "Датч і Дворукий хочуть випити. Шериф пильнує.",
   "Pete's clock": "Годинник Піта",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "Дід Піт дрімає, спершись на лікоть. Коли той зісковзує, його рука ляпає по стійці.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "Написати результат у коментарі",
+  "Comment the replay link": "Залишити посилання на повтор",
+  "Post a comment as you?": "Опублікувати коментар від свого імені?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "Він з'явиться під закріпленим коментарем, з твого акаунта u/{name}. Його бачать усі, і ти можеш видалити його будь-коли.",
+  "Post as u/{name}": "Опублікувати як u/{name}",
+  "Cancel": "Скасувати",
 } satisfies Dict;

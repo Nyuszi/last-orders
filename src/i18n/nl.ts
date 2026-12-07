@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "Link maken…",
   "Link copied ✓": "Link gekopieerd ✓",
   "Tap again to copy": "Tik nogmaals om te kopiëren",
-  "Post it in the comments": "Plaats het in de reacties",
   "Posting…": "Plaatsen…",
   "Posted in the comments ✓": "Geplaatst in de reacties ✓",
   "Perfect pour": "Voltreffer",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "Dutch en Two-Fist willen drinken. De sheriff kijkt toe.",
   "Pete's clock": "Petes klok",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "De oude Pete dommelt op zijn elleboog. Als die wegglijdt, slaat zijn arm over de bar.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "Reageer met mijn resultaat",
+  "Comment the replay link": "Reageer met de replaylink",
+  "Post a comment as you?": "Een reactie plaatsen als jezelf?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "Hij komt onder de vastgezette reactie, vanaf je account u/{name}. Iedereen kan hem zien en je kunt hem altijd verwijderen.",
+  "Post as u/{name}": "Plaatsen als u/{name}",
+  "Cancel": "Annuleren",
 } satisfies Dict;

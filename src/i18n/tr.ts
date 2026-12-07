@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "Bağlantı hazırlanıyor…",
   "Link copied ✓": "Bağlantı kopyalandı ✓",
   "Tap again to copy": "Kopyalamak için tekrar dokun",
-  "Post it in the comments": "Yorumlarda paylaş",
   "Posting…": "Gönderiliyor…",
   "Posted in the comments ✓": "Yorumlarda paylaşıldı ✓",
   "Perfect pour": "Mükemmel servis",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "Dutch ve Two-Fist içki istiyor. Şerif izliyor.",
   "Pete's clock": "Pete'in saati",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "Yaşlı Pete dirseğinin üstünde uyukluyor. Dirsek kayınca kolu tezgâha şaplak atar.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "Sonucumu yorum yap",
+  "Comment the replay link": "Tekrar bağlantısını yorum yap",
+  "Post a comment as you?": "Kendi adınla yorum paylaşılsın mı?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "Sabitlenmiş yorumun altına, u/{name} hesabından gider. Herkes görebilir ve istediğin zaman silebilirsin.",
+  "Post as u/{name}": "u/{name} olarak paylaş",
+  "Cancel": "İptal",
 } satisfies Dict;

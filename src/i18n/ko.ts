@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "링크 만드는 중…",
   "Link copied ✓": "링크 복사됨 ✓",
   "Tap again to copy": "다시 탭해서 복사",
-  "Post it in the comments": "댓글로 올리기",
   "Posting…": "올리는 중…",
   "Posted in the comments ✓": "댓글에 올림 ✓",
   "Perfect pour": "퍼펙트",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "더치와 투피스트가 한잔하려 한다. 보안관이 지켜본다.",
   "Pete's clock": "피트의 시계",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "피트 영감이 팔꿈치를 괴고 존다. 팔꿈치가 미끄러지면 팔이 바를 철썩 때린다.",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "결과 댓글 달기",
+  "Comment the replay link": "리플레이 링크 댓글 달기",
+  "Post a comment as you?": "내 계정으로 댓글을 올릴까요?",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "고정 댓글의 답글로 내 계정 u/{name}에서 올라갑니다. 누구나 볼 수 있고 언제든 삭제할 수 있어요.",
+  "Post as u/{name}": "u/{name}(으)로 올리기",
+  "Cancel": "취소",
 } satisfies Dict;

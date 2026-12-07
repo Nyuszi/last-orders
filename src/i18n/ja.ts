@@ -138,7 +138,6 @@ export default {
   "Getting the link…": "リンク作成中…",
   "Link copied ✓": "リンクをコピーしました ✓",
   "Tap again to copy": "もう一度タップでコピー",
-  "Post it in the comments": "コメントに投稿",
   "Posting…": "投稿中…",
   "Posted in the comments ✓": "コメントに投稿しました ✓",
   "Perfect pour": "パーフェクト",
@@ -262,4 +261,11 @@ export default {
   "Dutch and Two-Fist want drinks. The sheriff is watching.": "ダッチとツーフィストが飲みたがっている。保安官が見ている。",
   "Pete's clock": "ピートの時計",
   "Old Pete dozes on his elbow. When it slips, his arm slaps across the bar.": "ピート爺さんは肘をついてうたた寝中。肘がすべると腕がカウンターをひっぱたく。",
+  // Score comments: shown before anything is posted from the player's account
+  "Comment my result": "結果をコメントする",
+  "Comment the replay link": "リプレイのリンクをコメントする",
+  "Post a comment as you?": "あなたとしてコメントしますか？",
+  "It goes under the pinned comment, from your account u/{name}. Anyone can see it, and you can delete it any time.": "固定コメントへの返信として、あなたのアカウント u/{name} から投稿されます。誰でも見られ、いつでも削除できます。",
+  "Post as u/{name}": "u/{name} として投稿",
+  "Cancel": "キャンセル",
 } satisfies Dict;
