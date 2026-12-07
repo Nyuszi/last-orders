@@ -1,0 +1,118 @@
+# Last Orders: handoff notes
+
+Everything a new chat needs to pick up this project. Read this first, then `docs/brief.md` (stack and state), `DESIGN.md` (game design) and `SETUP.md` (first-time Devvit setup).
+
+Last updated: 7 Dec 2026, live version **0.0.24**, `main` at `c02d172`.
+
+## The project in one paragraph
+
+A daily skill game for Reddit (Devvit Web). You're the bartender: drag sideways on the bar to aim, pull the beer tap to set strength, let go to slide the drink into the ordering customer's circle. Missed drinks stay on the bar (trick shots, combos). A new tested map is posted every day at 00:05 UTC, the same for everyone, with a result card, scoreboard and shareable replays. 19 languages. Entered in **Reddit's Game of the Day Hackathon** on Devpost (deadline **8 Dec 2026**).
+
+## Links
+
+| What | Where |
+|---|---|
+| Test subreddit (public) | https://www.reddit.com/r/last_orders_saloo_dev/ |
+| Judges' test post | https://www.reddit.com/r/last_orders_saloo_dev/comments/1yeoqyc/last_orders_night_7_straight_pour/ |
+| App page | https://developers.reddit.com/apps/last-orders-saloon |
+| Devpost entry (submitted) | https://devpost.com/software/last-orders-3skz7y |
+| Devpost edit | https://devpost.com/submit-to/31644-reddit-s-game-of-the-day-hackathon/manage/submissions/1313656-last-orders/project_details/edit |
+| Demo video (public) | https://www.youtube.com/watch?v=C8jRW0HREJ4 |
+| Code | https://github.com/Nyuszi/last-orders |
+| Reddit account | u/No-Adhesiveness-5356 (Devvit CLI is logged in as this) |
+
+## Status (7 Dec 2026)
+
+Done:
+- Devpost submitted: story, tagline, video, links, gallery captions, judges' test post (Night 7). Text kept in `submission/DEVPOST.md`.
+- Devvit feedback survey submitted (needed for the Feedback Awards prize).
+- Subreddit is public. Member count not checked (it's a private test sub, surely under 200).
+- Reddit app review (score comments) answered and fixed in 0.0.23/0.0.24. Waiting for their reply.
+
+Open:
+- The user should revoke the two API keys pasted in the chat (OpenAI, OpenRouter).
+- Optional: the five Devpost gallery images show the old UI (only captions were updated).
+- If the Reddit reviewers reply with more requests, fix and release (see "Releasing").
+
+## Rules and preferences
+
+- **Never run `devvit publish`.** The hackathon wants apps unpublished until it ends. Releasing means `npm run upload` plus `devvit install` on the test sub.
+- **Mute the game before testing it in a browser:** `localStorage['lo-sound-on'] = '{"music":false,"sfx":false}'` on the localhost:5173 origin, then reload.
+- Git: work on a short branch, fast-forward `main`, push. Other sessions (the PM system) also push to `main`, so `git fetch` and rebase before pushing. End commit messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- Keys: never write API keys to files. `scripts/video/narrate.mjs` reads them from the environment only.
+- The user wants things done, not questions: decide sensible defaults, ask only for real decisions (money, publishing, personal facts).
+- Reddit (reddit.com and developers.reddit.com) is **blocked** for both the built-in browser and Claude in Chrome. Use the Devvit CLI (`npx devvit logs`, `npx devvit list installs`) or ask the user for links and screenshots.
+- Files use CRLF line endings; git warnings about LF/CRLF are harmless.
+
+## Running, testing, releasing
+
+```
+npm run dev                 # local game at http://localhost:5173 (?date=YYYY-MM-DD picks a night)
+npm test                    # all tests (physics tests take ~5 min)
+npx tsx --test tests/i18n.test.ts   # translations only (fast)
+npm run typecheck
+npm run upload              # typecheck + build + devvit upload (bumps the version)
+npx devvit install r/last_orders_saloo_dev last-orders-saloon@<version>
+npx devvit logs r/last_orders_saloo_dev last-orders-saloon --since=1d
+```
+
+The local dev server resets progress and "seen" flags on every reload (so the first-visit demo always plays). Outside Reddit there's no scoreboard, comments or login; `window.__lastOrders` has dev-only hooks (`result()`, `board(b)`, `boardLoading()`, `pour(angle, power)`, `sim()`, `status()`).
+
+## Code map (what changed in this chat)
+
+- `src/main.ts`: the game UI. Result card, share flow, confirm sheet, menu, demo hand, autopilot (dev only).
+- `src/render.ts`: canvas renderer. Speech bubbles stay inside the visible part of the bar (`setHiddenEdge`), and Japanese/Chinese bubbles wrap between characters.
+- `src/sim.ts`: deterministic physics. Shared with the server, which replays every score and shared game. Don't change it lightly: the calendar and the solutions depend on it.
+- `src/server/app.ts`: Devvit server. Daily post + watchdog, scoreboard, score comments, shared shots, moderator menu.
+- `src/i18n.ts` + `src/i18n/<lang>.ts`: translations (see below).
+- `scripts/video/`: demo video tooling (see below).
+- `public/nights.json`, `calendar/`: the tested daily maps (built a year ahead with `npm run calendar`).
+
+### Translations (i18n)
+
+- English text in the code is the key: `t('Start over')`, with `{values}`: `t('Cracked it on try {n}', { n })`. Missing lines fall back to English.
+- Static page text uses `data-i18n` (its own text) or `data-i18n-attr="aria-label"`.
+- 19 languages: en, id, de, es, fr, it, hu, nl, pl, pt (Brazil), ro, vi, tr, ru, uk, hi, zh (Simplified), ja, ko. Arabic, Persian and Urdu are left out (right-to-left needs a mirrored layout).
+- Language: the player's saved choice, else the first of the device's languages the game has, else English. Picker: menu (☰) → globe row.
+- `tests/i18n.test.ts` fails if any language misses a line, keeps an unused line, or changes the `{values}`. Adding a `t('…')` line means adding it to all 18 files.
+- Customer names stay English except where noted per language (Sheriff is translated; "OLD PETE" stays English in Latin scripts because longer names clipped on phones).
+- Reddit comments stay English on purpose: the server only accepts the English share format (`LAST ORDERS · Night N…`).
+
+### Score comments (Reddit's review rules)
+
+Required by Reddit: post as the user only after an explicit button, make clear it's from their account and what will appear, and reply to the post's single stickied comment.
+- Buttons: "Comment my result" and "Comment the replay link". Both open a confirm sheet (`confirmComment` in main.ts) showing the exact comment, "from your account u/name", and posting only on "Post as u/name".
+- Hidden when logged out (the game fetches `/api/me` once at start).
+- Server: `scorePin(postId)` always finds or creates the stickied comment (`pin:post:<postId>` in Redis, older posts under `pin:<date>`). Never a top-level comment.
+- Outside Reddit, "Share" copies the text instead.
+
+### Answers to open questions in docs/brief.md
+
+- Streaks are tracked on the server (Redis `streak:<user>`) but **not shown** to players anymore.
+- Shared games don't make new posts: the replay id rides in Reddit's share link (`devvitshare` user data → `getShareData()`), on the same night's post.
+- The community story arc and flair ranks (DESIGN.md section 8) were not checked in this chat.
+
+## Demo video (`submission/last-orders-demo.mp4`, not in git)
+
+47 s, 1080×1920, real gameplay, captions, Callum's narration (ElevenLabs v3 via OpenRouter), "Lasso Lady" CC0 music. Shot list and reasons in `submission/VIDEO.md`. To redo it (needs `npm run dev` and Google Chrome, nothing to install):
+
+```
+node scripts/video/capture.mjs                      # records the clips into scripts/video/out/
+node scripts/video/narrate.mjs lines callum western # needs OPENROUTER_API_KEY and TTS_MODEL=elevenlabs/eleven-v3
+node scripts/video/render.mjs                       # -> submission/last-orders-demo.mp4
+node scripts/video/render.mjs --vbr=1400000 --name=last-orders-demo-upload   # under 10 MB, for browser upload
+node scripts/video/mp4-frames.mjs submission/last-orders-demo.mp4           # frame timing check
+```
+
+- The pours are real ones found with `scripts/video/find-shots.ts` and checked with `robust.ts`; the dev-only autopilot plays them.
+- The cut, captions and narration timing are at the top of `scripts/video/compose.js`.
+- Headless Chrome via the DevTools protocol (`cdp.mjs`); encoding is Chrome's MediaRecorder (MP4). Frames go out on every second 60 Hz refresh, which keeps the timing even.
+- The YouTube upload was the smaller copy (the Chrome upload tool takes files under 10 MB).
+
+## Gotchas learned the hard way
+
+- The pixel font Silkscreen has capitals only, no "…", and its full stop looks like a dash. Captions avoid them; usernames use Pixelify Sans.
+- Long translations of stamps ("TRICK SHOT!") overflowed phones; `fitStamp` in main.ts now shrinks any stamp to fit.
+- On phones the canvas is wider than what's visible (the floor edges are cropped), so anything clamped to the canvas edge can be cut off.
+- `devvit logs` is flooded with "Telemetry event dropped … playtest app versions" lines (Journeys aren't recorded for unpublished versions). Filter them out with `grep -v`.
+- The OpenAI account had no API credits. OpenRouter worked for ElevenLabs voices, but Gemini voices failed for lack of purchased credits.
