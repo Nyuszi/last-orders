@@ -1280,7 +1280,8 @@ function showResult() {
   $('r-shotpost').textContent = t('Comment the replay link');
   $<HTMLButtonElement>('r-shotpost').disabled = false;
   shotLink = null;
-  $('r-share').hidden = watchingSolution;
+  // On Reddit, posting a comment needs a logged-in player: logged out, the button isn't offered.
+  $('r-share').hidden = watchingSolution || (onReddit() && isDaily() && !me);
   $('r-share-label').textContent = onReddit() && isDaily() ? t('Comment my result') : t('Share');
   $<HTMLButtonElement>('r-share').disabled = false;
   const counts = mode === 'play' && isDaily();
@@ -1310,7 +1311,7 @@ $('r-share').onclick = async () => {
   const btn = $<HTMLButtonElement>('r-share'), label = $('r-share-label');
   if (onReddit() && isDaily()) {
     btn.disabled = true;
-    const name = await fetchMe();
+    const name = me ?? (me = await fetchMe());
     btn.disabled = false;
     if (!name || !(await confirmComment(shareText(), name))) { if (!name) label.textContent = t('Try again'); return; }
     btn.disabled = true; label.textContent = t('Sharing…');
@@ -1334,6 +1335,8 @@ const copyLabel = () => t('Copy link to your game!');
 /** "NIGHT 4 · BANK NIGHT" over the cards. */
 const nightLine = (L: Level) => t('NIGHT {n} · {title}', { n: L.night, title: up(nightTitle(L.title)) });
 
+/** The logged-in player's Reddit username, or null (logged out, or outside Reddit). */
+let me: string | null = null;
 /** The link to the game on the result card, once made (another tap copies the same link). */
 let shotLink: { id: string; url: string } | null = null;
 let shotLabelTimer = 0;
@@ -1392,7 +1395,7 @@ $('r-shot').onclick = async () => {
   }
   label.textContent = copied ? t('Link copied ✓') : t('Tap again to copy');
   if (copied) {
-    $('r-shotlink').hidden = !onReddit();
+    $('r-shotlink').hidden = !onReddit() || !me;
     fitCard();
     shotLabelTimer = window.setTimeout(() => { label.textContent = copyLabel(); }, 2500);
   }
@@ -1933,6 +1936,8 @@ loadLevel(0);
 fit();
 requestAnimationFrame(frame);
 const redditReady = detectReddit();
+// Who's playing (null when logged out): comment buttons only show for a logged-in player.
+void redditReady.then(async (on) => { if (on) me = await fetchMe(); });
 fetchNight(requestedDate()).then((n) => {
   NIGHTS.unshift(n.level);
   if (n.solution) SOLUTIONS[n.level.id] = n.solution;
