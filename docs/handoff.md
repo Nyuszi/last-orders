@@ -116,3 +116,41 @@ node scripts/video/mp4-frames.mjs submission/last-orders-demo.mp4           # fr
 - On phones the canvas is wider than what's visible (the floor edges are cropped), so anything clamped to the canvas edge can be cut off.
 - `devvit logs` is flooded with "Telemetry event dropped … playtest app versions" lines (Journeys aren't recorded for unpublished versions). Filter them out with `grep -v`.
 - The OpenAI account had no API credits. OpenRouter worked for ElevenLabs voices, but Gemini voices failed for lack of purchased credits.
+
+## From the gameplay, physics and haptics chat (26 Nov – 7 Dec 2026)
+
+Commits `9540467`, `e791bc3`, `f2b0222`, `0fac11c`, `d2343ac`, `fd26254`, `86ea96b` (released as 0.0.12–0.0.16). Later chats built on top; numbers below are from that time.
+
+### Built
+- **+1 glass for a perfect serve** (`sim.extraPours`, `extra` event, "+1 GLASS" float, glowing glass in the row).
+- **Combo**: one pour that earns the peanuts or cards bonus and serves a drink pays `COMBO_TIP` (30¢) + "Combo" badge. A bonus-only pour still counts but uses a glass.
+- **Every bonus can be combo'd**: `placeBowl` in `src/generator.ts` (pool cut shot: 25–65° cut, drink's bounce within 8° of an order, using the same bounce formula as the physics); `findCombo` / `hasCombos` in `src/solver.ts` (aim in 0.25° steps, ±14°); the calendar only keeps nights where `hasCombos` passes. Structure check: the bowl starts at least `bonus.r + 22` from Pete's spot.
+- **Round hitboxes + exact aim line** (`src/sim.ts`): round bodies are 40-gons (`roundBody`, `ROUND_SIDES`); round-on-round hits resolved by hand at the moment the true circles touch, along the line of centres (`roundHit`); grazes between steps still count (`sweptHits`). `drawGuide` in `src/render.ts` finds the first touch analytically and its stubs use the same formulas (bounce 0.9, brass cushion e/grip, spin english). Guarded by `tests/physics.test.ts` (within 0.5°).
+- **"Show me how" lessons play the combos** and never touch the sheriff's hat: `scripts/solutions.ts` (`findCombo` options `from`, `clean`; `findSolution` option `prefix`). Guarded by a test in `tests/bonus.test.ts`.
+- **Fixes**: a customer who walked out never gets an order reopened (`tests/walkout.test.ts`); crash when the hat slid off the bar after a warning (removed twice); `scripts/calendar.ts` broke on Windows paths (now `fileURLToPath`); pours-left count no longer clipped (`.bottles.many` shrinks long rows; compact side panel on short landscape screens).
+- **Phone vibration** (`src/audio.ts`): `buzz()` for events (release kick, clinks, spills, serve/perfect/bonus/combo patterns, sheriff warning/walk-out; Pete's slap removed on request), `hum()` while pulling the tap. On/off in the sound menu (saved in `lo-sound-on` as `vib`), shown only on touch screens with `navigator.vibrate`.
+- **Relative aiming** (`src/main.ts`): drag sideways anywhere on the bar turns the aim from where it is, `AIM_PER_UNIT = 0.7 / 250` (30% finer than pointing mid-bar was); a tap explains an item and leaves the aim. Old "Touch the bar to aim" hints are reworded on display (`howToHint`).
+
+### Decisions and why
+- Perfect = +1 glass was the user's pick over "every score refunds a glass".
+- Pull vibration is pulse-width over a 20 ms period (40% on at the top, solid buzz from ~60% of the pull): web vibration is on/off only, and slower pulses (3 ms on / 44 off) felt like ticking.
+- Aim line keeps a 0.05-unit `GRAZE` tolerance: thinner grazes are float noise in the physics.
+- Night 2's bowl moved for a combo (205,456 at the time; check `src/levels.ts` for the current spot).
+
+### Unfinished or untested
+- Vibration never confirmed on a real Android phone inside the Reddit app (an embedded frame may block `navigator.vibrate`). Hum strength may need tuning.
+- **iPhone (Reddit app): no vibration is possible.** WebKit has no Vibration API and Devvit 0.15.4 has no haptics API (checked `node_modules/@devvit`). The only workaround is the iOS 18 `<input type="checkbox" switch>` haptic tick (light clicks, likely only right after a touch, may not work in the Reddit app). Offered, not built; no decision from the user.
+- Daily nights' "Show me how" (from the calendar) finishes the night but doesn't play the combos.
+
+### Preferences learned
+- The user relays tester reports (often in Hungarian) and wants to feel changes on a phone: after each fix they say "ship it" = push, `npm run upload`, `devvit install` on the test sub. Ask before each ship.
+- Prefers a steady, building feel over pulses/ticks in haptics.
+
+### Gotchas
+- Any change to `src/sim.ts` physics: rebuild the calendar (`npm run calendar -- build <from> <to>`, then `pack`), regenerate lessons (`npm run solutions`), and rerun the combo tests (a handmade bowl may need moving). Don't edit `src/sim.ts` or `src/solver.ts` while a calendar build runs: each date's worker loads the source fresh.
+- Matter's `Bodies.circle` caps sides at the radius (a bowl got 13 sides whatever `maxSides` says); use `roundBody`.
+- A tester seeing an old bug: check `npx devvit list installs` first. The test sub sat on 0.0.11 after two uploads.
+- `npx tsx -e "…"` hangs on this machine; put the code in a script file. There is no `python`; use `node`.
+- The built-in browser pane runs no animation frames while hidden: show the pane before testing anything animated.
+- `window.__lastOrders` also has `aim()` (current aim angle), missing from the hook list above.
+- On 26 Nov the full `npm test` took over 10 min: the "two weeks of daily maps" test also proves combos. The "~5 min" above may be newer.
