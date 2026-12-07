@@ -162,3 +162,29 @@ A short Q&A chat; nothing was built or changed in the code.
 - Answered "what framework and language": TypeScript, no game engine. Devvit Web, hand-written Canvas 2D (`src/render.ts`), Matter.js physics (`src/sim.ts`), Vite + esbuild, Express server, tests on Node's built-in runner via `tsx`. Matches the Stack section of `docs/brief.md`.
 - Exact versions not written elsewhere (from `package.json`): `@devvit/web` and `devvit` 0.15.4 (pinned), `matter-js` 0.20.0, `express` 5.3.0, `vite` ^8.3.8, `typescript` ^7.0.2, `esbuild` 0.28.2, server target `node22`.
 - No contradictions with this file or the brief found.
+
+## From the sound design chat (24 Nov 2026)
+
+Commit `d011aad` (sound). Later chats built on top (vibration, menu), so check the current code for exact placement.
+
+### Built
+- **Sound effects** in `src/audio.ts`: synthesized in code with Web Audio, NES-style (12.5/25/50% pulse, triangle, 15-bit shift-register noise). No sound files. One fixed sound per interaction: buttons, help open/close, night pick, spin, aim tick (every 3°), tap grab, tap ratchet (every 10% of the pull, pitch rises), cancel, pour (pitch follows strength), clink, brass bank, thud, spill, smash, serve, perfect, trick, peanuts, cards, sheriff warn/walk-out, Pete's slap, speech blip, portrait cut-in, win and lose jingles.
+- Hook-up in `src/main.ts`: `EVENT_SFX` / `playEvent` map sim events to sounds; a document click listener gives every button the click sound, except buttons with their own sound (`OWN_SOUND`, night buttons); `aimTick()` and `pullTick()` for the aim and tap ratchets.
+- **Music**: "Lasso Lady (seamless loop)" by congusbongus, CC0, `src/assets/music/lassolady_4.ogg` (917 KB), imported with `?url` so Vite bundles it. Credits in `src/assets/music/CREDITS.md`.
+- Players only get **Music on/off** and **Effects on/off** (saved in `lo-sound-on`), behind a pixel speaker icon (`.snd-icon` in `index.html`; turns red with an ✕ when both are off).
+
+### Decisions and why
+- Effects are synthesized, not downloaded: no licences, no bytes, and they match the 8-bit look.
+- The user picked each sound from 4 versions in a temporary picker; only their pick was kept and the other versions were deleted. Players can't change sounds, by the user's rule.
+- Volumes are the user's picks: `MUSIC_VOL = 0.05`, `SFX_VOL = 0.1`.
+- 3 other CC0 tracks were tried and dropped to save 5.3 MB: [My Street](https://opengameart.org/content/my-street), [Upbeat Chiptune Theme](https://opengameart.org/content/upbeat-chiptune-theme), [Cunning plan](https://opengameart.org/content/cunning-plan-short-seamless-loop).
+
+### Unfinished or untested
+- Sounds never checked on a real phone or inside the Reddit app.
+- Music is OGG Vorbis: may not play on iPhones before iOS 17 (untested). Effects still work there.
+
+### Gotchas
+- Browsers start sound only after the first tap or key press (`unlock()` in `src/audio.ts`). Music and the audio context pause on `visibilitychange`.
+- The same sound within 45 ms plays once (pile-ups). Fast-forwarded replays (`fast` in the main loop) are silent.
+- OpenGameArt returns HTTP 403 to WebFetch, but the built-in browser can read it (`fetch()` from a page on opengameart.org works).
+- The user approves each file download before it happens.
