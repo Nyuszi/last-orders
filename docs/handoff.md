@@ -231,3 +231,39 @@ Commit `d011aad` (sound). Later chats built on top (vibration, menu), so check t
 - The same sound within 45 ms plays once (pile-ups). Fast-forwarded replays (`fast` in the main loop) are silent.
 - OpenGameArt returns HTTP 403 to WebFetch, but the built-in browser can read it (`fetch()` from a page on opengameart.org works).
 - The user approves each file download before it happens.
+
+## From the sprite redraw chat (24 Nov – 26 Nov 2026)
+
+Replaced the game's pixel-art sprites with Gemini-made art, plus animations and puddle effects. Released as 0.0.5–0.0.11 at the time; later chats (UI overhaul `119b1c0`) built on top, so check the code for exact placement.
+
+### Built
+- **Customers** (`62d0332`): `src/assets/sprites/npc-<id>.png`, 32×28, facing down; the renderer turns them toward the counter. Hands sit on the rail and stop short of the play area (`HAND_EDGE_LEFT/RIGHT` in `src/render.ts`; image padding found automatically). Missing image = old map.
+- **Old Pete** (`c46592f`, hole fix in `70c5fdb`): `npc-pete-lean/slip/drop.png` (asleep, head down on the bar, startled). Head stays down while the arm reaches out, startled until it's back; white impact star + sparks when his head hits the bar. Slap arm is `pete-arm.png` (48×10), trimmed to end at his shoulder, mirrored for the left side, drawn 2 px lower than centred.
+- **Animations** (`70c5fdb`): `anim-<id>-drink-1..3.png` (sheriff, Dutch, Lavinia, Two-Fist) and `anim-pete-peanuts-1..3.png`. Driven from game state each frame (`syncAnims`): a customer drinks in a loop while an order is served, until a later pour knocks the glass out; Pete eats while the bowl sits in his spot.
+- **Bar items** (`0e3a0af`, `285649b`): `item-<name>.png`, drawn centred at their own size (`setItemImage`/`drawItem`): hat 18×13, peanuts 18×13 (also in Pete's dream bubble), tap 11×13, tip jar 14×13, ace 8×8, cards 16×12 (hand-drawn by Claude after Gemini tries blurred), glasses ~14×14 (sarsaparilla = rye recoloured). Knocked-over glass (`item-tipped.png`, 18×10) is recoloured per drink and turned the way it fell (`tippedArt`).
+- **Glasses at 2/3-size pixels** (`6eadc19`): drawn on a finer layer (`FINE = 6`× the buffer, `GLASS_PX = 4`), so ~14 px art comes out 9–10 game px, matching the hit size. Everything drawn after the glasses goes to a transparent top buffer (`bufTop`) so hands, customers and effects still cover them; the drink in hand is on a second fine layer on top.
+- **Puddles** (`da44c84`): wet look (dark rim, upper-left shine, wood showing through), slippery streaks, sticky sarsaparilla gloss + one bubble at a time; splash, ripple and trail when a glass crosses (`puddleEffects`); the aiming line shows streaks with long gaps over slippery puddles and a solid line over sticky ones (`guideLine`). Test bench: `art/puddle-demo.html`.
+- Tooling: `scripts/anim-prompts.ts` → `art/anim-prompts.html`, `art/ANIM_PROMPTS.md`; `scripts/sprite-sheet.ts` now lists only unfinished sprites (with the new block grid drawn in the reference picture); `art/cutout-server.mjs` has `POST /save-sprite?name=<npc|anim|pete|item>-…` (base64 body) to save sprites baked in a browser page. Gemini originals are in `art/new-sprites/`.
+
+### Decisions and why
+- Sprites only change pictures: hit areas and physics untouched, so every tested map stays valid.
+- Sizes: the user chose bigger items (hat/bowl 18×13) because the old ones were unreadable, and 2/3-size glass pixels over shrunk or redrawn glasses (keeps the Gemini detail at hit size).
+- Bake Gemini art by sampling its own block grid (centre of each block) when it is near the target size; averaging blurs it.
+
+### Unfinished or untested
+- Knocked-over glass, Lavinia's/Two-Fist's drinking, Pete's peanut animation and the sarsaparilla glass were never seen in actual play, only in isolation.
+- Old map sprites still used for the small bowl on Pete's peanut-spot marker.
+- 2/3-size glass pixels can be slightly uneven on fractional phone scales; not checked on a phone.
+
+### Preferences learned
+- Show each sprite at real game size next to the old one before it goes in; the user decides by eye.
+- Copy-paste prompts with a copyable reference picture on the page (inline SVG can't be copied).
+
+### Gotchas
+- Gemini draws on its own grid (often ~14–15 blocks for glasses) whatever the prompt says; copying the reference's grid lines happens too (they key out as magenta).
+- Pinkish skin can be keyed out with a too-loose magenta key and leave see-through holes; check for interior holes after cutting.
+- Opening the `cutout` launch config re-saves all portraits from `art/new/` (byte-identical so far).
+- When other chats leave uncommitted changes in the folder, release from a clean `git worktree` of the commit (`npm run build`, then `npx devvit upload`) so their work doesn't ship. Remove the `node_modules` junction before `git worktree remove`.
+
+### Contradictions with this file
+- "Sprite redraw: handed to a side session … check what it shipped" (setup chat section): it shipped everything above; no sprite is left on the prompts page.
